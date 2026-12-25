@@ -249,6 +249,24 @@ main {
   top: -2px;
   right: -8px;
 }
+.heading #version .icon-button {
+  right: auto;
+  left: -8px;
+  color: var(--muted);
+}
+.heading #version p {
+  position: absolute;
+  z-index: 1;
+  top: 44px;
+  left: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 14px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
 .heading h1 {
   font-size: 30px;
 }

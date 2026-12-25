@@ -9,6 +9,7 @@ import AppIcon from './AppIcon.vue';
 import InstallHint from './InstallHint.vue';
 import PhotoGallery from './PhotoGallery.vue';
 import UploadQueue from './UploadQueue.vue';
+import VersionInfo from './VersionInfo.vue';
 
 const signOutProblem = ref<string>();
 async function signOut() {
@@ -59,6 +60,7 @@ onBeforeUnmount(() => listeners.abort());
 <template>
   <main id="main">
     <div class="heading">
+      <VersionInfo v-if="session.current.version" :version="session.current.version" />
       <h1 id="album">{{ session.current.albumName }}</h1>
       <p v-if="session.current.name">{{ t('greeting', { name: session.current.name }) }}</p>
       <button

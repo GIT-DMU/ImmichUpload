@@ -45,6 +45,7 @@ With ImmichUpload, everyone can add photos to the album but only sees what they 
 | `UPLOAD_PASSWORD` | required | Password for your family. If the page can be reached from the internet, use a long one, such as four random words |
 | `APP_TITLE` | `ImmichUpload` | Name of the page and the app |
 | `APP_LANGUAGE` | `en` | `en` or `de` |
+| `SHOW_VERSION` | `true` | `false` hides the "i" at the top of the page that shows the version |
 | `MAX_FILE_SIZE_MB` | `4096` | Largest allowed file |
 | `CHUNK_SIZE_MB` | `16` | Files are uploaded in pieces of this size. Has to be below the limit of your proxy |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto`. The compose file does this. Port 8080 must then only be reachable through the proxy |

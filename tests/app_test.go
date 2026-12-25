@@ -497,6 +497,17 @@ func TestDevicesFromBeforeKeysSignInOnceMore(t *testing.T) {
 	a.equal(a.session().body, map[string]any{"signedIn": false})
 }
 
+func TestVersionCanBeHidden(t *testing.T) {
+	a := start(t)
+	a.equal(a.session().body["version"], "dev")
+	a.equal(a.session("Cookie", "").body["version"], nil)
+	a.stop()
+	a.env["SHOW_VERSION"] = "false"
+	a.run()
+	a.equal(a.session().body["signedIn"], true)
+	a.equal(a.session().body["version"], nil)
+}
+
 func TestPlainCookieDoesNotCountOverHTTPS(t *testing.T) {
 	a := start(t)
 	a.equal(a.session().body["signedIn"], true)

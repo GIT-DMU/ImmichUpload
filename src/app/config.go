@@ -10,6 +10,9 @@ import (
 	"strings"
 )
 
+// Version is set when an image is built.
+var Version = "dev"
+
 const megabyte = 1 << 20
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -22,6 +25,7 @@ type Config struct {
 	Title        string
 	Language     string
 	TrustProxy   bool
+	ShowVersion  bool
 	MaxFileSize  int64
 	ChunkSize    int64
 	Port         int
@@ -65,6 +69,7 @@ func LoadConfig(getenv func(string) string, languages []string) (Config, error) 
 		Title:        read("APP_TITLE"),
 		Language:     strings.ToLower(read("APP_LANGUAGE")),
 		TrustProxy:   read("TRUST_PROXY") == "true",
+		ShowVersion:  read("SHOW_VERSION") != "false",
 		MaxFileSize:  int64(number("MAX_FILE_SIZE_MB", 4096, 1, 1<<20)) * megabyte,
 		ChunkSize:    int64(number("CHUNK_SIZE_MB", 16, 1, 1024)) * megabyte,
 		Port:         number("PORT", 8080, 1, 65535),

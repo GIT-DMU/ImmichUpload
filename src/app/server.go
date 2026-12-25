@@ -392,6 +392,9 @@ func (s *Server) openSession(w http.ResponseWriter, r *http.Request) (any, error
 		"signedIn": true, "name": d.Name, "chunkSize": s.config.ChunkSize,
 		"pass": s.passes.issue(forAPI, d.ID, ProofLifetime), "passSeconds": ProofLifetime.Seconds(),
 	}
+	if s.config.ShowVersion {
+		result["version"] = Version
+	}
 	info, err := s.immich.getInfo()
 	if err != nil {
 		var known *apiError

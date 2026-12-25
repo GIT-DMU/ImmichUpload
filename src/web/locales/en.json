@@ -55,6 +55,7 @@
   "uploadsMissing": "Your earlier uploads cannot be shown.",
   "stillSignedIn": "You are still signed in.",
   "shareFailed": "The shared files did not arrive. Please choose them here instead.",
+  "version": "Version",
   "errors": {
     "wrong_password": "Wrong password.",
     "name_missing": "Please enter your name.",

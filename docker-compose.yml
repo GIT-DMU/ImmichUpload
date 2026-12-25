@@ -10,6 +10,7 @@ services:
       UPLOAD_PASSWORD: ${UPLOAD_PASSWORD}
       APP_TITLE: ${APP_TITLE:-ImmichUpload}
       APP_LANGUAGE: ${APP_LANGUAGE:-en}
+      SHOW_VERSION: ${SHOW_VERSION:-true}
       # Only behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto
       TRUST_PROXY: "true"
     volumes:

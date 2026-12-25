@@ -67,7 +67,7 @@ func serve() error {
 		}
 	}()
 
-	slog.Info("ImmichUpload is starting", "port", config.Port)
+	slog.Info("ImmichUpload is starting", "version", app.Version, "port", config.Port)
 	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

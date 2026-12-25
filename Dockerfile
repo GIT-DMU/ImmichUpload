@@ -17,11 +17,11 @@ COPY --from=web /src/dist ./src/web/dist
 COPY licenses ./licenses
 COPY src/web/public/fonts/OFL.txt ./src/web/public/fonts/
 COPY --from=web /src/node_modules/vue/LICENSE ./src/web/node_modules/vue/
-ARG TARGETOS TARGETARCH
+ARG TARGETOS TARGETARCH VERSION=dev
 ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH
 # The app serves this file at /licenses.txt
 RUN sh licenses/collect.sh > src/web/dist/licenses.txt
-RUN go build -trimpath -ldflags="-s -w" -o /immichupload . \
+RUN go build -trimpath -ldflags="-s -w -X github.com/GIT-DMU/ImmichUpload/src/app.Version=$VERSION" -o /immichupload . \
   && mkdir /data
 
 FROM scratch

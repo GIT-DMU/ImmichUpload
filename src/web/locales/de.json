@@ -55,6 +55,7 @@
   "uploadsMissing": "Deine früheren Uploads können gerade nicht angezeigt werden.",
   "stillSignedIn": "Du bist noch angemeldet.",
   "shareFailed": "Die geteilten Dateien sind nicht angekommen. Bitte wähle sie hier aus.",
+  "version": "Version",
   "errors": {
     "wrong_password": "Das Passwort stimmt nicht.",
     "name_missing": "Bitte gib deinen Namen ein.",

@@ -54,6 +54,8 @@ export interface Session {
   problem?: string;
   canView?: boolean;
   chunkSize?: number;
+  /** Missing if it should not be shown */
+  version?: string;
 }
 
 /* The server gives out passes for a short time to devices that prove that they have their key. */
