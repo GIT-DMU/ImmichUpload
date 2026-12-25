@@ -9,6 +9,7 @@ services:
       IMMICH_ALBUM_ID: ${IMMICH_ALBUM_ID}
       UPLOAD_PASSWORD: ${UPLOAD_PASSWORD}
       APP_TITLE: ${APP_TITLE:-ImmichUpload}
+      APP_LANGUAGE: ${APP_LANGUAGE:-en}
       # Only behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto
       TRUST_PROXY: "true"
     volumes:

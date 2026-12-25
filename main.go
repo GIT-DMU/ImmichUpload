@@ -34,7 +34,7 @@ func main() {
 }
 
 func serve() error {
-	config, err := app.LoadConfig(os.Getenv)
+	config, err := app.LoadConfig(os.Getenv, web.Languages())
 	if err != nil {
 		return err
 	}

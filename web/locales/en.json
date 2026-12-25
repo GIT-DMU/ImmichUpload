@@ -1,0 +1,67 @@
+{
+  "yourName": "Your name",
+  "password": "Password",
+  "showPassword": "Show password",
+  "signIn": "Sign in",
+  "signInOnce": "You only need to sign in once on this device.",
+  "signOut": "Sign out",
+  "confirmSignOut": "Sign out on this device? You will need the password to sign in again.",
+  "greeting": "Hi {name}, your photos and videos go into this album.",
+  "choose": "Choose photos",
+  "dropHint": "or drop them here",
+  "installTitle": "Save as an app",
+  "installIos": "Tap {share} Share and then “Add to Home Screen”. You may have to sign in once more in the app.",
+  "installAndroid": "Then you find it next to your other apps, and in your gallery under “Share”.",
+  "install": "Install",
+  "close": "Close",
+  "uploading": "Uploading {done} of {total}",
+  "offline": "No internet connection. The upload continues on its own.",
+  "keepOpen": "Please keep this page open.",
+  "finished": {
+    "one": "1 file uploaded",
+    "other": "{count} files uploaded"
+  },
+  "nothingNew": "Everything is already in the album",
+  "duplicates": {
+    "one": "1 was already in the album.",
+    "other": "{count} were already in the album."
+  },
+  "failures": {
+    "one": "1 file failed.",
+    "other": "{count} files failed."
+  },
+  "retry": "Try again",
+  "retryAll": "Try again",
+  "clear": "Clear list",
+  "yourUploads": "Your uploads",
+  "photoCount": {
+    "one": "1 file from this device",
+    "other": "{count} files from this device"
+  },
+  "openPhoto": "Open {name}",
+  "sharedTitle": {
+    "one": "Add 1 shared file?",
+    "other": "Add {count} shared files?"
+  },
+  "sharedText": "Sent here from the share menu of this device.",
+  "sharedAdd": "Add",
+  "sharedDiscard": "Discard",
+  "uploadedOn": "Uploaded on {date}",
+  "previous": "Previous",
+  "next": "Next",
+  "previewMissing": "There is no preview. It may still be in the making, or the file was deleted.",
+  "errors": {
+    "wrong_password": "Wrong password.",
+    "name_missing": "Please enter your name.",
+    "too_many_attempts": "Too many attempts. Please try again in {minutes} minutes.",
+    "immich_unreachable": "The photo server is not available right now.",
+    "immich_denied": "The photo server refuses access. The API key or its permissions need checking.",
+    "immich_rejected": "The photo server did not accept this file or album.",
+    "too_large": "File is too large",
+    "unsupported": "File type is not supported",
+    "storage_full": "The server is full",
+    "unreadable": "File cannot be read. Please choose it again.",
+    "network": "No connection to the server.",
+    "other": "Something went wrong."
+  }
+}

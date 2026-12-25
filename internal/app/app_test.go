@@ -21,6 +21,8 @@ import (
 
 const testPassword = "correct horse"
 
+var testLanguages = []string{"de", "en"}
+
 type testApp struct {
 	*testing.T
 	server *Server
@@ -43,12 +45,12 @@ func start(t *testing.T) *testApp {
 	env := map[string]string{
 		"IMMICH_URL": a.immich.URL + "/api/", "IMMICH_API_KEY": "key", "IMMICH_ALBUM_ID": testAlbum,
 		"UPLOAD_PASSWORD": testPassword, "APP_TITLE": "Fotos <Familie>", "TRUST_PROXY": "true",
-		"MAX_FILE_SIZE_MB": "5", "CHUNK_SIZE_MB": "1", "DATA_DIR": a.dir,
+		"APP_LANGUAGE": "DE", "MAX_FILE_SIZE_MB": "5", "CHUNK_SIZE_MB": "1", "DATA_DIR": a.dir,
 	}
-	config, err := LoadConfig(func(name string) string { return env[name] })
+	config, err := LoadConfig(func(name string) string { return env[name] }, testLanguages)
 	a.must(err)
 	a.server, err = New(config, fstest.MapFS{
-		"index.html":      {Data: []byte("<title>{{title}}</title>")},
+		"index.html":      {Data: []byte(`<html lang="{{language}}"><title>{{title}}</title>`)},
 		"assets/a-123.js": {Data: []byte("1")},
 		".gitkeep":        {},
 	})
@@ -145,16 +147,26 @@ func (a *testApp) incoming() int {
 }
 
 func TestConfigReportsEveryProblem(t *testing.T) {
-	env := map[string]string{"UPLOAD_PASSWORD": "short", "CHUNK_SIZE_MB": "x"}
-	_, err := LoadConfig(func(name string) string { return env[name] })
-	for _, name := range []string{"IMMICH_URL", "IMMICH_API_KEY", "IMMICH_ALBUM_ID", "UPLOAD_PASSWORD", "CHUNK_SIZE_MB"} {
+	env := map[string]string{"UPLOAD_PASSWORD": "short", "CHUNK_SIZE_MB": "x", "APP_LANGUAGE": "fr"}
+	_, err := LoadConfig(func(name string) string { return env[name] }, testLanguages)
+	for _, name := range []string{"IMMICH_URL", "IMMICH_API_KEY", "IMMICH_ALBUM_ID", "UPLOAD_PASSWORD", "CHUNK_SIZE_MB", `"fr" is not supported, available: de, en`} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s is not mentioned in: %v", name, err)
 		}
 	}
 	env = map[string]string{"IMMICH_API_KEY": "secret\nkey"}
-	if _, err = LoadConfig(func(name string) string { return env[name] }); strings.Contains(err.Error(), "secret") {
+	if _, err = LoadConfig(func(name string) string { return env[name] }, testLanguages); strings.Contains(err.Error(), "secret") {
 		t.Error("the API key must not be printed")
+	}
+}
+
+func TestLanguageDefaultsToEnglish(t *testing.T) {
+	env := map[string]string{
+		"IMMICH_URL": "http://immich", "IMMICH_API_KEY": "key", "IMMICH_ALBUM_ID": testAlbum, "UPLOAD_PASSWORD": testPassword,
+	}
+	config, err := LoadConfig(func(name string) string { return env[name] }, testLanguages)
+	if err != nil || config.Language != "en" {
+		t.Fatal(config.Language, err)
 	}
 }
 
@@ -472,7 +484,7 @@ func TestLimitsAreEnforced(t *testing.T) {
 func TestPages(t *testing.T) {
 	a := start(t)
 	page := a.call("GET", "/", nil)
-	a.equal(string(page.raw), "<title>Fotos &lt;Familie&gt;</title>")
+	a.equal(string(page.raw), `<html lang="de"><title>Fotos &lt;Familie&gt;</title>`)
 	if !strings.HasPrefix(page.header.Get("Content-Security-Policy"), "default-src 'self'") {
 		t.Fatal(page.header)
 	}

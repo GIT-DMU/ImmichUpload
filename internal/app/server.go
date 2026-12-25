@@ -63,7 +63,7 @@ type Server struct {
 
 // New prepares the server. files is the built user interface.
 func New(config Config, files fs.FS) (*Server, error) {
-	static, err := loadStaticFiles(files, config.Title)
+	static, err := loadStaticFiles(files, config.Title, config.Language)
 	if err != nil {
 		return nil, err
 	}

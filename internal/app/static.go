@@ -32,7 +32,7 @@ type staticFile struct {
 // staticFiles holds the whole user interface in memory, so a request can never reach other files.
 type staticFiles map[string]staticFile
 
-func loadStaticFiles(files fs.FS, title string) (staticFiles, error) {
+func loadStaticFiles(files fs.FS, title, language string) (staticFiles, error) {
 	result := staticFiles{}
 	add := func(route string, content []byte) {
 		sum := sha256.Sum256(content)
@@ -55,7 +55,8 @@ func loadStaticFiles(files fs.FS, title string) (staticFiles, error) {
 			return err
 		}
 		if name == "index.html" {
-			add("/", []byte(strings.ReplaceAll(string(content), "{{title}}", html.EscapeString(title))))
+			page := strings.NewReplacer("{{title}}", html.EscapeString(title), "{{language}}", language)
+			add("/", []byte(page.Replace(string(content))))
 			return nil
 		}
 		add("/"+name, content)
@@ -67,7 +68,7 @@ func loadStaticFiles(files fs.FS, title string) (staticFiles, error) {
 	if _, found := result["/"]; !found {
 		return nil, errors.New("the user interface is missing, run \"npm run build\" in web/ before \"go build\"")
 	}
-	manifest, err := json.Marshal(webManifest(title))
+	manifest, err := json.Marshal(webManifest(title, language))
 	if err != nil {
 		return nil, err
 	}
@@ -99,14 +100,14 @@ func (files staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func webManifest(title string) map[string]any {
+func webManifest(title, language string) map[string]any {
 	icon := func(name, size string) map[string]string {
 		return map[string]string{"src": "/icons/" + name + ".png", "sizes": size, "type": "image/png"}
 	}
 	maskable := icon("icon-maskable-512", "512x512")
 	maskable["purpose"] = "maskable"
 	return map[string]any{
-		"id": "/", "name": title, "short_name": title, "start_url": "/", "scope": "/",
+		"id": "/", "lang": language, "name": title, "short_name": title, "start_url": "/", "scope": "/",
 		"display": "standalone", "background_color": "#ffffff", "theme_color": "#ffffff",
 		"icons": []any{icon("icon-192", "192x192"), icon("icon-512", "512x512"), maskable},
 		// Android: puts the app into the share sheet of the gallery. Handled in sw.js.

@@ -12,6 +12,7 @@ RUN go mod download
 COPY main.go ./
 COPY internal ./internal
 COPY web/embed.go ./web/
+COPY web/locales ./web/locales
 COPY --from=web /src/dist ./web/dist
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /immichupload . \

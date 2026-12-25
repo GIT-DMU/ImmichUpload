@@ -1,0 +1,67 @@
+{
+  "yourName": "Dein Name",
+  "password": "Passwort",
+  "showPassword": "Passwort anzeigen",
+  "signIn": "Anmelden",
+  "signInOnce": "Du musst dich auf diesem Gerät nur einmal anmelden.",
+  "signOut": "Abmelden",
+  "confirmSignOut": "Auf diesem Gerät abmelden? Zum erneuten Anmelden brauchst du wieder das Passwort.",
+  "greeting": "Hallo {name}, deine Fotos und Videos landen in diesem Album.",
+  "choose": "Fotos auswählen",
+  "dropHint": "oder hierher ziehen",
+  "installTitle": "Als App speichern",
+  "installIos": "Tippe auf {share} Teilen und dann auf „Zum Home-Bildschirm“. In der App musst du dich eventuell noch einmal anmelden.",
+  "installAndroid": "Du findest sie dann bei deinen Apps und in der Galerie unter „Teilen“.",
+  "install": "Installieren",
+  "close": "Schließen",
+  "uploading": "{done} von {total} hochgeladen",
+  "offline": "Keine Internetverbindung. Es geht von selbst weiter.",
+  "keepOpen": "Bitte lass diese Seite geöffnet.",
+  "finished": {
+    "one": "1 Datei hochgeladen",
+    "other": "{count} Dateien hochgeladen"
+  },
+  "nothingNew": "Alles ist schon im Album",
+  "duplicates": {
+    "one": "1 war schon im Album.",
+    "other": "{count} waren schon im Album."
+  },
+  "failures": {
+    "one": "1 Datei hat nicht geklappt.",
+    "other": "{count} Dateien haben nicht geklappt."
+  },
+  "retry": "Nochmal versuchen",
+  "retryAll": "Nochmal versuchen",
+  "clear": "Liste leeren",
+  "yourUploads": "Deine Uploads",
+  "photoCount": {
+    "one": "1 Datei von diesem Gerät",
+    "other": "{count} Dateien von diesem Gerät"
+  },
+  "openPhoto": "{name} öffnen",
+  "sharedTitle": {
+    "one": "1 geteilte Datei hinzufügen?",
+    "other": "{count} geteilte Dateien hinzufügen?"
+  },
+  "sharedText": "Über das Teilen-Menü dieses Geräts gesendet.",
+  "sharedAdd": "Hinzufügen",
+  "sharedDiscard": "Verwerfen",
+  "uploadedOn": "Hochgeladen am {date}",
+  "previous": "Zurück",
+  "next": "Weiter",
+  "previewMissing": "Keine Vorschau vorhanden. Sie wird vielleicht noch erstellt oder die Datei wurde gelöscht.",
+  "errors": {
+    "wrong_password": "Das Passwort stimmt nicht.",
+    "name_missing": "Bitte gib deinen Namen ein.",
+    "too_many_attempts": "Zu viele Versuche. Bitte probiere es in {minutes} Minuten noch einmal.",
+    "immich_unreachable": "Der Fotoserver ist gerade nicht erreichbar.",
+    "immich_denied": "Der Fotoserver verweigert den Zugriff. API-Key und Berechtigungen müssen geprüft werden.",
+    "immich_rejected": "Der Fotoserver hat die Datei oder das Album nicht akzeptiert.",
+    "too_large": "Datei ist zu groß",
+    "unsupported": "Dateityp wird nicht unterstützt",
+    "storage_full": "Der Server ist voll",
+    "unreadable": "Datei ist nicht lesbar. Bitte wähle sie neu aus.",
+    "network": "Keine Verbindung zum Server.",
+    "other": "Etwas ist schiefgelaufen."
+  }
+}

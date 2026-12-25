@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,6 +20,7 @@ type Config struct {
 	AlbumID      string
 	Password     string
 	Title        string
+	Language     string
 	TrustProxy   bool
 	MaxFileSize  int64
 	ChunkSize    int64
@@ -27,7 +29,8 @@ type Config struct {
 }
 
 // LoadConfig reads the environment variables. The error lists every problem at once.
-func LoadConfig(getenv func(string) string) (Config, error) {
+// languages are those the interface is available in.
+func LoadConfig(getenv func(string) string, languages []string) (Config, error) {
 	var problems []string
 
 	// Every setting can also be read from a file (Docker secrets): NAME_FILE=/run/secrets/name
@@ -60,6 +63,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		AlbumID:      read("IMMICH_ALBUM_ID"),
 		Password:     read("UPLOAD_PASSWORD"),
 		Title:        read("APP_TITLE"),
+		Language:     strings.ToLower(read("APP_LANGUAGE")),
 		TrustProxy:   read("TRUST_PROXY") == "true",
 		MaxFileSize:  int64(number("MAX_FILE_SIZE_MB", 4096, 1, 1<<20)) * megabyte,
 		ChunkSize:    int64(number("CHUNK_SIZE_MB", 16, 1, 1024)) * megabyte,
@@ -68,6 +72,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	if config.Title == "" {
 		config.Title = "ImmichUpload"
+	}
+	if config.Language == "" {
+		config.Language = "en"
+	}
+	if !slices.Contains(languages, config.Language) {
+		problems = append(problems, fmt.Sprintf("APP_LANGUAGE %q is not supported, available: %s",
+			config.Language, strings.Join(languages, ", ")))
 	}
 	if !strings.HasPrefix(config.ImmichURL, "http://") && !strings.HasPrefix(config.ImmichURL, "https://") {
 		problems = append(problems, "IMMICH_URL must start with http:// or https://")

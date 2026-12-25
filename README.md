@@ -11,7 +11,7 @@
 - **One sign-in per device.** After that the device stays signed in until you sign it out.
 - **Installs like an app** on Android and iOS. On Android it also shows up in the gallery's share menu.
 - **Made for phones on bad connections.** Files are sent in pieces and continue where they stopped.
-- **Looks like Immich**, light and dark, in English and German.
+- **Looks like Immich**, light and dark. Available in English and German, [more are easy to add](#translations).
 - **Small.** One Go binary with the Vue interface built in. The image contains nothing else, not even a shell.
 
 Not affiliated with Immich. Tested with Immich 3.
@@ -33,6 +33,7 @@ Not affiliated with Immich. Tested with Immich 3.
 | `IMMICH_ALBUM_ID` | required | ID of the album |
 | `UPLOAD_PASSWORD` | required | Password for your family, at least 8 characters |
 | `APP_TITLE` | `ImmichUpload` | Name of the page and the app |
+| `APP_LANGUAGE` | `en` | Language of the page: `en` or `de`. The server does not start with a language it has no translation for |
 | `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto`. Leave it off otherwise, or clients can forge their address |
 | `MAX_FILE_SIZE_MB` | `4096` | Largest allowed file |
 | `CHUNK_SIZE_MB` | `16` | Size of the pieces. Must be below the request limit of your proxy (Cloudflare: 100 MB) |
@@ -82,6 +83,10 @@ go build && ./immichupload                   # with the variables above set
 ```
 
 `npm run dev` in `web` serves the interface with live reload and expects the server on port 8080.
+
+## Translations
+
+Each language is one JSON file in [`web/locales`](web/locales). To add one, copy `en.json`, name it after the language code (`fr.json`) and translate the texts. Keep the `{placeholders}`. Where a text has the forms `one` and `other`, you can add the [other plural forms](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules/select) your language has. `go test ./web` tells you if something is missing.
 
 ## License
 
