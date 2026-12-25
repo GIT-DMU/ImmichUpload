@@ -3,6 +3,7 @@
   "password": "Password",
   "newPassword": "New password",
   "passwordChanged": "The password has changed. Please enter the new one to confirm that you should still have access.",
+  "confirmDevice": "Please enter the password once more to confirm that this is your device.",
   "showPassword": "Show password",
   "signIn": "Sign in",
   "signInOnce": "You only need to sign in once on this device.",
@@ -70,6 +71,8 @@
     "busy": "Too many uploads at once. Please try again in a moment.",
     "proxy_limit": "The web server in front of this page refuses files of this size. Its limit or CHUNK_SIZE_MB needs changing.",
     "server_error": "The server has a problem. Its log tells more.",
+    "https_needed": "Signing in only works over a secure connection (https://).",
+    "no_storage": "This browser cannot remember the sign-in. Please leave private browsing or use another browser.",
     "other": "Something went wrong."
   }
 }

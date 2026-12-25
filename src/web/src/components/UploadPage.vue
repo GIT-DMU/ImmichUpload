@@ -16,8 +16,11 @@ async function signOut() {
   try {
     await request('POST', '/api/logout');
   } catch (error) {
-    signOutProblem.value = error instanceof ApiError ? error.code : 'other';
-    return;
+    // 401: somebody else has signed this device out already.
+    if (!(error instanceof ApiError && error.status === 401)) {
+      signOutProblem.value = error instanceof ApiError ? error.code : 'other';
+      return;
+    }
   }
   // The next person on this device must not get to see them.
   await forgetSharedFiles().catch(() => {});

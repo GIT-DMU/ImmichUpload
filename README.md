@@ -23,7 +23,7 @@ With ImmichUpload, everyone can add photos to the album but only sees what they 
 ## Features
 
 - One link and one password for the whole family, no Immich accounts needed
-- Sign in once per device
+- Sign in once per device. The sign-in is tied to that device: copied cookies do not work anywhere else.
 - Can be installed as an app on Android and iOS, and appears in the Android share menu
 - Uploads photos and videos and continues after a lost connection
 - Looks like Immich, light and dark, in English and German. Missing your language? Feel free to open a pull request and [add a translation](#contributing).
@@ -33,7 +33,7 @@ With ImmichUpload, everyone can add photos to the album but only sees what they 
 1. Create an Immich user just for the uploads and share the album with it as an **editor**. Give it a storage quota, so nobody can fill up your disk. You can use your own account instead, but then the API key has access to all your photos.
 2. As that user, create an API key with the permissions `album.read`, `albumAsset.create`, `asset.upload` and `asset.view`.
 3. Download [`docker-compose.yml`](docker-compose.yml) and [`.env.example`](.env.example), rename the latter to `.env` and fill it in.
-4. Run `docker compose up -d` and point your reverse proxy at port 8080. Installing the app requires HTTPS.
+4. Run `docker compose up -d` and point your reverse proxy at port 8080. HTTPS is required, except on `localhost`.
 
 ## Configuration
 

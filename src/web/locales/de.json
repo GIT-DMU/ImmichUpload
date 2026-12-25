@@ -3,6 +3,7 @@
   "password": "Passwort",
   "newPassword": "Neues Passwort",
   "passwordChanged": "Das Passwort wurde geändert. Bitte gib das neue ein, um zu bestätigen, dass du weiterhin Zugriff haben sollst.",
+  "confirmDevice": "Bitte gib das Passwort noch einmal ein, um zu bestätigen, dass das dein Gerät ist.",
   "showPassword": "Passwort anzeigen",
   "signIn": "Anmelden",
   "signInOnce": "Du musst dich auf diesem Gerät nur einmal anmelden.",
@@ -70,6 +71,8 @@
     "busy": "Zu viele Uploads auf einmal. Bitte versuche es gleich noch einmal.",
     "proxy_limit": "Der Webserver vor dieser Seite lehnt Dateien dieser Größe ab. Sein Limit oder CHUNK_SIZE_MB muss angepasst werden.",
     "server_error": "Der Server hat ein Problem. Mehr steht in seinem Protokoll.",
+    "https_needed": "Die Anmeldung klappt nur über eine sichere Verbindung (https://).",
+    "no_storage": "Dieser Browser kann sich die Anmeldung nicht merken. Bitte verlasse den privaten Modus oder nimm einen anderen Browser.",
     "other": "Etwas ist schiefgelaufen."
   }
 }

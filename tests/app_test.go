@@ -3,6 +3,12 @@ package tests
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -57,6 +63,7 @@ func (b *safeBuffer) find(parts ...string) (found []string) {
 
 func init() {
 	app.SilenceTimeout = 2 * time.Second
+	app.ProofLifetime = 3 * time.Second // most tests are faster
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 }
 
@@ -71,7 +78,13 @@ type testApp struct {
 	immich *mockImmich
 	dir    string
 	cookie string
+
+	mutex sync.Mutex
+	keys  map[string]*ecdsa.PrivateKey // by cookie
+	open  map[string]passes
 }
+
+type passes struct{ api, media string }
 
 type reply struct {
 	status int
@@ -83,7 +96,7 @@ type reply struct {
 // start runs the app with a signed-in device. settings are pairs of names and values.
 func start(t *testing.T, settings ...string) *testApp {
 	t.Parallel()
-	a := &testApp{T: t, immich: newMockImmich(t), dir: t.TempDir()}
+	a := &testApp{T: t, immich: newMockImmich(t), dir: t.TempDir(), keys: map[string]*ecdsa.PrivateKey{}, open: map[string]passes{}}
 	a.env = map[string]string{
 		"IMMICH_URL": a.immich.URL + "/api/", "IMMICH_API_KEY": "key", "IMMICH_ALBUM_ID": testAlbum,
 		"UPLOAD_PASSWORD": testPassword, "APP_TITLE": "Fotos <Familie>", "TRUST_PROXY": "true",
@@ -135,7 +148,38 @@ func (a *testApp) equal(got, want any) {
 	}
 }
 
+// call sends a request like the page does: with the passes of the device, and with new ones if they
+// are not valid any more. A cookie from another device can be given as a header.
 func (a *testApp) call(method, route string, body any, headers ...string) reply {
+	a.Helper()
+	cookie := a.cookieIn(headers)
+	open := a.passesOf(cookie)
+	result := a.send(method, route, body, append([]string{"Authorization", "Bearer " + open.api, "Cookie", cookie + "; " + open.media}, headers...)...)
+	if result.status != 401 || a.keys[cookie] == nil || route == "/api/login" {
+		return result
+	}
+	a.session("Cookie", cookie)
+	open = a.passesOf(cookie)
+	return a.send(method, route, body, append(headers, "Authorization", "Bearer "+open.api, "Cookie", cookie+"; "+open.media)...)
+}
+
+func (a *testApp) passesOf(cookie string) passes {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	return a.open[cookie]
+}
+
+func (a *testApp) cookieIn(headers []string) string {
+	for i := 0; i < len(headers); i += 2 {
+		if headers[i] == "Cookie" {
+			return headers[i+1]
+		}
+	}
+	return a.cookie
+}
+
+// send sends a request exactly as given.
+func (a *testApp) send(method, route string, body any, headers ...string) reply {
 	a.Helper()
 	var reader io.Reader
 	contentType := ""
@@ -150,7 +194,6 @@ func (a *testApp) call(method, route string, body any, headers ...string) reply 
 	request, err := http.NewRequest(method, a.url+route, reader)
 	a.must(err)
 	request.Header.Set("Content-Type", contentType)
-	request.Header.Set("Cookie", a.cookie)
 	for i := 0; i < len(headers); i += 2 {
 		request.Header.Set(headers[i], headers[i+1])
 	}
@@ -164,17 +207,80 @@ func (a *testApp) call(method, route string, body any, headers ...string) reply 
 	return result
 }
 
+// session proves that the device has its key. The result is what the page gets to know.
+func (a *testApp) session(headers ...string) reply {
+	a.Helper()
+	cookie := a.cookieIn(headers)
+	headers = append([]string{"Cookie", cookie}, headers...)
+	result := a.send("GET", "/api/session", nil, headers...)
+	a.equal(result.status, 200)
+	if result.body["challenge"] == nil {
+		return result
+	}
+	result = a.prove(a.keys[cookie], result.body["challenge"].(string), headers...)
+	if result.status == 200 {
+		media := ""
+		for _, set := range result.header.Values("Set-Cookie") {
+			if strings.Contains(set, "immichupload_media=") {
+				media, _, _ = strings.Cut(set, ";")
+			}
+		}
+		a.mutex.Lock()
+		a.open[cookie] = passes{result.body["pass"].(string), media}
+		a.mutex.Unlock()
+	}
+	return result
+}
+
+func (a *testApp) prove(key *ecdsa.PrivateKey, challenge string, headers ...string) reply {
+	a.Helper()
+	hash := sha256.Sum256([]byte(challenge))
+	r, s, err := ecdsa.Sign(rand.Reader, key, hash[:])
+	a.must(err)
+	signature := append(r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))...)
+	return a.send("POST", "/api/session", map[string]any{"challenge": challenge, "signature": signature}, headers...)
+}
+
+func newKey() *ecdsa.PrivateKey {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	return key
+}
+
 func (a *testApp) login(password, ip string, headers ...string) reply {
 	a.Helper()
-	return a.call("POST", "/api/login", map[string]string{"name": " Oma ", "password": password},
-		append([]string{"X-Forwarded-For", ip, "Cookie", ""}, headers...)...)
+	return a.loginAs(" Oma ", password, append([]string{"X-Forwarded-For", ip}, headers...)...)
+}
+
+func (a *testApp) loginAs(name, password string, headers ...string) reply {
+	a.Helper()
+	key := newKey()
+	publicKey, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	a.must(err)
+	result := a.send("POST", "/api/login", map[string]any{"name": name, "password": password, "publicKey": publicKey}, headers...)
+	if result.status == 200 {
+		a.keys[deviceCookie(result)] = key
+	}
+	return result
+}
+
+// pass returns a new pass for requests that are not sent with call.
+func (a *testApp) pass() string { return a.session().body["pass"].(string) }
+
+func deviceCookie(login reply) string {
+	cookies := login.header.Values("Set-Cookie")
+	return strings.Split(cookies[len(cookies)-1], ";")[0]
 }
 
 func (a *testApp) signIn() string {
 	a.Helper()
 	result := a.login(a.env["UPLOAD_PASSWORD"], "10.0.0.1")
 	a.equal(result.status, 200)
-	return strings.Split(result.header.Get("Set-Cookie"), ";")[0]
+	cookie := deviceCookie(result)
+	a.equal(a.session("Cookie", cookie).body["signedIn"], true)
+	return cookie
 }
 
 func (a *testApp) create(name string, size int) string {
@@ -184,7 +290,7 @@ func (a *testApp) create(name string, size int) string {
 	return "/api/uploads/" + result.body["id"].(string)
 }
 
-func (a *testApp) send(data []byte, name string) string {
+func (a *testApp) sendFile(data []byte, name string) string {
 	a.Helper()
 	url := a.create(name, len(data))
 	for offset := 0; offset < len(data); offset += megabyte {
@@ -196,7 +302,7 @@ func (a *testApp) send(data []byte, name string) string {
 
 func (a *testApp) upload(data []byte, name string) reply {
 	a.Helper()
-	return a.call("POST", a.send(data, name)+"/finish", nil)
+	return a.call("POST", a.sendFile(data, name)+"/finish", nil)
 }
 
 func (a *testApp) incoming() int {
@@ -236,7 +342,7 @@ func TestSignInSetsLongLivedCookieAndStoresOnlyHash(t *testing.T) {
 		t.Fatal(cookie)
 	}
 	value := strings.Split(cookie, ";")[0]
-	session := a.call("GET", "/api/session", nil, "Cookie", value)
+	session := a.session("Cookie", value)
 	a.equal(session.body["name"], "Oma")
 	a.equal(session.body["albumName"], "Familie 2026")
 	files, _ := filepath.Glob(filepath.Join(a.dir, "immichupload.db*"))
@@ -274,13 +380,13 @@ func TestRevokingAndSigningOut(t *testing.T) {
 	a := start(t)
 	result := a.call("POST", "/api/logout", nil)
 	a.equal(result.header.Get("Clear-Site-Data"), `"cache"`)
-	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
+	a.equal(a.session().body["signedIn"], false)
 
 	a.cookie = a.signIn()
 	var out strings.Builder
 	a.must(app.RunCommand(func(name string) string { return a.env[name] }, []string{"revoke-all"}, &out))
 	a.equal(out.String(), "1 device(s) signed out.\n")
-	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
+	a.equal(a.session().body["signedIn"], false)
 }
 
 func TestNewPasswordSignsEveryoneOut(t *testing.T) {
@@ -296,14 +402,14 @@ func TestNewPasswordSignsEveryoneOut(t *testing.T) {
 	for _, cookie := range []string{a.cookie, other} {
 		a.equal(a.call("GET", "/api/photos", nil, "Cookie", cookie).status, 401)
 	}
-	a.equal(a.call("GET", "/api/session", nil).body, map[string]any{"signedIn": false, "passwordChanged": true, "name": "Oma"})
-	a.equal(a.call("GET", "/api/session", nil, "Cookie", "").body, map[string]any{"signedIn": false})
+	a.equal(a.session().body, map[string]any{"signedIn": false, "passwordChanged": true, "name": "Oma"})
+	a.equal(a.session("Cookie", "").body, map[string]any{"signedIn": false})
 	a.equal(a.login(testPassword, "10.0.0.2").status, 401)
 
 	signIn := func(name, cookie string) string {
-		result := a.call("POST", "/api/login", map[string]string{"name": name, "password": a.env["UPLOAD_PASSWORD"]}, "Cookie", cookie)
+		result := a.loginAs(name, a.env["UPLOAD_PASSWORD"], "Cookie", cookie)
 		a.equal(result.status, 200)
-		return strings.Split(result.header.Get("Set-Cookie"), ";")[0]
+		return deviceCookie(result)
 	}
 	// The same browser and name get their uploads back, but only once and nobody else does.
 	a.equal(total(signIn("Oma", "")), 0)
@@ -320,13 +426,83 @@ func TestNewPasswordSignsEveryoneOut(t *testing.T) {
 	a.equal(total(signIn("Oma", again)), 0)
 }
 
+func TestCopiedCookieIsUselessWithoutTheKey(t *testing.T) {
+	a := start(t)
+	photo := "/api/photos/" + a.upload([]byte("x"), "a.jpg").body["id"].(string) + "/preview"
+	for _, route := range []string{"GET /api/photos", "GET " + photo, "POST /api/uploads", "POST /api/logout"} {
+		method, path, _ := strings.Cut(route, " ")
+		a.equal(a.send(method, path, nil, "Cookie", a.cookie).status, 401)
+	}
+
+	challenge := a.send("GET", "/api/session", nil, "Cookie", a.cookie).body["challenge"].(string)
+	thief := newUUID()
+	a.equal(a.prove(newKey(), challenge, "Cookie", a.cookie, "X-Forwarded-For", thief).status, 401)
+	a.equal(len(logs.find("level=WARN", "without the right key", "name=Oma", thief)), 1)
+	a.equal(a.prove(a.keys[a.cookie], challenge, "Cookie", a.cookie).status, 200)
+
+	// A challenge of another device, a pass or an invented text do not count, even with the right key.
+	other := a.signIn()
+	foreign := a.send("GET", "/api/session", nil, "Cookie", other).body["challenge"].(string)
+	for _, text := range []string{foreign, a.pass(), "", "challenge.x.99999999999999.x"} {
+		a.equal(a.prove(a.keys[a.cookie], text, "Cookie", a.cookie).status, 401)
+	}
+
+	// Every pass is only good for its purpose.
+	open := a.open[a.cookie]
+	_, media, _ := strings.Cut(open.media, "=")
+	a.equal(a.send("GET", "/api/photos", nil, "Authorization", "Bearer "+open.api).status, 200)
+	a.equal(a.send("GET", "/api/photos", nil, "Authorization", "Bearer "+media).status, 401)
+	a.equal(a.send("GET", photo, nil, "Cookie", open.media).status, 200)
+	a.equal(a.send("GET", photo, nil, "Cookie", "immichupload_media="+open.api).status, 401)
+	a.equal(a.send("GET", photo, nil, "Cookie", a.open[other].media).status, 404)
+}
+
+func TestPassesExpire(t *testing.T) {
+	a := start(t)
+	photo := "/api/photos/" + a.upload([]byte("x"), "a.jpg").body["id"].(string) + "/preview"
+	a.session()
+	open := a.open[a.cookie]
+	time.Sleep(app.ProofLifetime + 10*time.Millisecond)
+	a.equal(a.send("GET", "/api/photos", nil, "Authorization", "Bearer "+open.api).status, 401)
+	a.equal(a.send("GET", photo, nil, "Cookie", open.media).status, 401)
+	a.equal(a.call("GET", "/api/photos", nil).status, 200)
+}
+
+func TestSigningInNeedsAKey(t *testing.T) {
+	a := start(t)
+	weak, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	weakKey, _ := x509.MarshalPKIXPublicKey(&weak.PublicKey)
+	for _, key := range [][]byte{nil, []byte("x"), weakKey} {
+		a.equal(a.send("POST", "/api/login", map[string]any{"name": "Oma", "password": testPassword, "publicKey": key}).status, 400)
+	}
+}
+
+func TestDevicesFromBeforeKeysSignInOnceMore(t *testing.T) {
+	a := start(t)
+	a.upload([]byte("x"), "a.jpg")
+	a.stop()
+	db, err := sql.Open("sqlite", filepath.Join(a.dir, "immichupload.db"))
+	a.must(err)
+	_, err = db.Exec("ALTER TABLE devices DROP COLUMN public_key")
+	a.must(err)
+	a.must(db.Close())
+	a.run()
+	a.equal(a.session().status, 401)
+	again := a.loginAs("Oma", testPassword, "Cookie", a.cookie)
+	a.equal(again.status, 200)
+	a.equal(a.call("GET", "/api/photos", nil, "Cookie", deviceCookie(again)).body["total"], 1)
+	a.equal(a.session().body, map[string]any{"signedIn": false})
+}
+
 func TestPlainCookieDoesNotCountOverHTTPS(t *testing.T) {
 	a := start(t)
-	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], true)
-	planted := a.call("GET", "/api/session", nil, "X-Forwarded-Proto", "https")
-	a.equal(planted.body["signedIn"], false)
+	a.equal(a.session().body["signedIn"], true)
+	planted := a.session("X-Forwarded-Proto", "https")
+	a.equal(planted.body, map[string]any{"signedIn": false})
 	a.equal(planted.header.Get("Set-Cookie"), "")
-	a.equal(a.call("GET", "/api/photos", nil, "X-Forwarded-Proto", "https").status, 401)
+	id := a.upload([]byte("x"), "a.jpg").body["id"].(string)
+	a.equal(a.call("GET", "/api/photos/"+id+"/preview", nil).status, 200)
+	a.equal(a.call("GET", "/api/photos/"+id+"/preview", nil, "X-Forwarded-Proto", "https").status, 401)
 }
 
 func TestSilentConnectionsAreClosed(t *testing.T) {
@@ -365,7 +541,7 @@ func TestBusyUploadsAreLimited(t *testing.T) {
 		connection, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
 		a.must(err)
 		defer connection.Close()
-		fmt.Fprintf(connection, "PUT %s?offset=0 HTTP/1.1\r\nHost: x\r\nCookie: %s\r\nContent-Length: 10\r\n\r\nhalf", a.create("a.jpg", 10), a.cookie)
+		fmt.Fprintf(connection, "PUT %s?offset=0 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: 10\r\n\r\nhalf", a.create("a.jpg", 10), a.pass())
 		a.waitForHalf()
 	}
 	a.equal(a.call("POST", "/api/uploads", map[string]any{"name": "b.jpg", "size": 10}).body["error"], "busy")
@@ -470,7 +646,7 @@ func TestLibraryPhotoThatIsNewInTheAlbumCountsAsUploaded(t *testing.T) {
 func TestFinishingTwiceUploadsOnce(t *testing.T) {
 	a := start(t)
 	a.immich.delay = 50 * time.Millisecond
-	url := a.send(randomBytes(1000), "a.jpg")
+	url := a.sendFile(randomBytes(1000), "a.jpg")
 	var group sync.WaitGroup
 	for range 3 {
 		group.Go(func() {
@@ -486,7 +662,7 @@ func TestFinishingTwiceUploadsOnce(t *testing.T) {
 
 func TestImmichOutageKeepsTheFile(t *testing.T) {
 	a := start(t)
-	url := a.send(randomBytes(1000), "a.jpg")
+	url := a.sendFile(randomBytes(1000), "a.jpg")
 	a.immich.failNext = 1
 	a.equal(a.call("POST", url+"/finish", nil).status, 502)
 	a.equal(a.call("POST", url+"/finish", nil).body["status"], "created")
@@ -498,7 +674,7 @@ func TestUploadContinuesAfterTheConnectionDropped(t *testing.T) {
 	url := a.create("a.jpg", len(data))
 	connection, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
 	a.must(err)
-	fmt.Fprintf(connection, "PUT %s?offset=0 HTTP/1.1\r\nHost: x\r\nCookie: %s\r\nContent-Length: %d\r\n\r\n", url, a.cookie, len(data))
+	fmt.Fprintf(connection, "PUT %s?offset=0 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: %d\r\n\r\n", url, a.pass(), len(data))
 	connection.Write(data[:300_000])
 	time.Sleep(200 * time.Millisecond)
 	connection.Close()
@@ -516,7 +692,7 @@ func TestUploadContinuesAfterTheConnectionDropped(t *testing.T) {
 
 func TestFinishedUploadCannotBeFilledAgain(t *testing.T) {
 	a := start(t)
-	url := a.send(randomBytes(1000), "a.jpg")
+	url := a.sendFile(randomBytes(1000), "a.jpg")
 	a.call("POST", url+"/finish", nil)
 	a.equal(a.call("PUT", url+"?offset=1000", []byte{}).status, 409)
 	a.equal(a.call("PUT", url+"?offset=0", randomBytes(1000)).status, 409)
@@ -543,9 +719,9 @@ func TestUnusedDevicesExpire(t *testing.T) {
 	a := start(t)
 	day := 24 * time.Hour
 	a.must(a.server.CleanUp(time.Now().Add(399 * day)))
-	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], true)
+	a.equal(a.session().body["signedIn"], true)
 	a.must(a.server.CleanUp(time.Now().Add(401 * day)))
-	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
+	a.equal(a.session().body["signedIn"], false)
 }
 
 func TestDeviceSeesExactlyItsOwnUploads(t *testing.T) {

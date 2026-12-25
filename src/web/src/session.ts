@@ -1,16 +1,5 @@
 import { reactive } from 'vue';
-import { ApiError, request } from './api';
-
-interface Session {
-  signedIn?: boolean;
-  /** Signed out because of a new password. The name is still known. */
-  passwordChanged?: boolean;
-  name?: string;
-  albumName?: string;
-  problem?: string;
-  canView?: boolean;
-  chunkSize?: number;
-}
+import { ApiError, openSession, type Session } from './api';
 
 export const session = reactive({
   view: 'loading' as 'loading' | 'login' | 'main',
@@ -20,7 +9,7 @@ export const session = reactive({
 /** Asks the server who we are. Returns false without a connection. */
 export async function loadSession(): Promise<boolean> {
   try {
-    session.current = await request<Session>('GET', '/api/session');
+    session.current = await openSession();
   } catch (error) {
     session.current = { problem: error instanceof ApiError ? error.code : 'other' };
     session.view = 'main';
@@ -33,5 +22,5 @@ export async function loadSession(): Promise<boolean> {
 export async function signedOut() {
   session.view = 'login';
   // The sign-in page tells why.
-  session.current = await request<Session>('GET', '/api/session').catch(() => ({}));
+  session.current = await openSession().catch(() => ({}));
 }

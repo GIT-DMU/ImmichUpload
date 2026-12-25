@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { ApiError, request } from '../api';
+import { ApiError, send } from '../api';
+import { canHaveKey, createKey } from '../device';
 import { errorText, t } from '../i18n';
 import { session } from '../session';
 import AppIcon from './AppIcon.vue';
@@ -11,7 +12,7 @@ const name = ref('');
 const password = ref('');
 const visible = ref(false);
 const busy = ref(false);
-const error = ref('');
+const error = ref(canHaveKey ? '' : errorText('https_needed'));
 
 watch(
   () => session.current.name,
@@ -23,7 +24,10 @@ async function signIn() {
   busy.value = true;
   error.value = '';
   try {
-    await request('POST', '/api/login', { json: { name: name.value, password: password.value } });
+    const publicKey = await createKey().catch(() => {
+      throw new ApiError(400, { error: canHaveKey ? 'no_storage' : 'https_needed' });
+    });
+    await send('POST', '/api/login', { json: { name: name.value, password: password.value, publicKey } });
     emit('signedIn');
   } catch (failure) {
     error.value = failure instanceof ApiError ? errorText(failure.code, failure.details) : errorText(undefined);
@@ -40,6 +44,7 @@ async function signIn() {
       <h1>{{ title }}</h1>
       <p v-if="error" id="login-error" class="alert" role="alert">{{ error }}</p>
       <p v-if="session.current.passwordChanged" id="password-changed" class="notice">{{ t('passwordChanged') }}</p>
+      <p v-else-if="session.current.confirmDevice" id="confirm-device" class="notice">{{ t('confirmDevice') }}</p>
       <label for="name">{{ t('yourName') }}</label>
       <input id="name" v-model="name" name="name" autocomplete="given-name" maxlength="40" required />
       <label for="password">{{ t(session.current.passwordChanged ? 'newPassword' : 'password') }}</label>

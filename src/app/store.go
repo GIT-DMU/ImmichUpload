@@ -25,6 +25,7 @@ const schema = `
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL,
 		token_hash TEXT NOT NULL UNIQUE,
+		public_key BLOB NOT NULL DEFAULT x'',
 		created_at TEXT NOT NULL,
 		last_seen_at TEXT NOT NULL
 	);
@@ -54,6 +55,7 @@ type store struct {
 
 type device struct {
 	ID, Name, CreatedAt, LastSeenAt string
+	PublicKey                       []byte
 	Uploads                         int
 }
 
@@ -85,7 +87,21 @@ func openStore(dataDir string) (*store, error) {
 		db.Close()
 		return nil, fmt.Errorf("The database in DATA_DIR (%s) cannot be used. Is the folder writable for this user? %w", dataDir, err)
 	}
+	if err := addPublicKeys(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &store{db}, nil
+}
+
+// addPublicKeys updates databases from before devices had a key. These devices sign in once more.
+func addPublicKeys(db *sql.DB) error {
+	var exists bool
+	err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('devices') WHERE name = 'public_key')").Scan(&exists)
+	if err == nil && !exists {
+		_, err = db.Exec("ALTER TABLE devices ADD COLUMN public_key BLOB NOT NULL DEFAULT x''")
+	}
+	return err
 }
 
 func (s *store) close() error { return s.db.Close() }
@@ -103,12 +119,34 @@ func randomBytes(count int) []byte {
 	return data
 }
 
-func (s *store) createDevice(name string) (token string, err error) {
+// createDevice signs in a device. With the cookie of an earlier sign-in, it replaces that one. If the
+// name is the same as well, it is the same person and keeps the uploads.
+func (s *store) createDevice(name string, publicKey []byte, oldToken string) (token string, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
 	token = base64.RawURLEncoding.EncodeToString(randomBytes(32))
-	now := timestamp()
-	_, err = s.db.Exec("INSERT INTO devices (id, name, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
-		hex.EncodeToString(randomBytes(8)), name, hashToken(token), now, now)
-	return token, err
+	id, now := hex.EncodeToString(randomBytes(8)), timestamp()
+	if _, err := tx.Exec(`INSERT INTO devices (id, name, token_hash, public_key, created_at, last_seen_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, id, name, hashToken(token), publicKey, now, now); err != nil {
+		return "", err
+	}
+	for _, table := range []string{"devices", "locked_devices"} {
+		var oldID, oldName string
+		err := tx.QueryRow("DELETE FROM "+table+" WHERE token_hash = ? RETURNING id, name", hashToken(oldToken)).Scan(&oldID, &oldName)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err == nil && oldName == name {
+			_, err = tx.Exec("UPDATE uploads SET device_id = ? WHERE device_id = ?", id, oldID)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return token, tx.Commit()
 }
 
 // usePassword signs out all devices if the password is not the one from the last start. The result
@@ -170,31 +208,23 @@ func (s *store) lockedName(token string) (name string, err error) {
 	return name, err
 }
 
-// takeOver gives the uploads of a device that a new password signed out to the device that replaces
-// it. The old token proves that it is the same browser, the name that it is the same person.
-func (s *store) takeOver(oldToken, newToken, name string) error {
-	var oldID string
-	err := s.db.QueryRow("DELETE FROM locked_devices WHERE token_hash = ? RETURNING CASE WHEN name = ? THEN id ELSE '' END",
-		hashToken(oldToken), name).Scan(&oldID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && oldID == "" {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	_, err = s.db.Exec("UPDATE uploads SET device_id = (SELECT id FROM devices WHERE token_hash = ?) WHERE device_id = ?",
-		hashToken(newToken), oldID)
-	return err
-}
-
 // findDevice returns nil if the token is not valid (any more).
 func (s *store) findDevice(token string) (*device, error) {
+	return s.device("token_hash", hashToken(token))
+}
+
+func (s *store) deviceByID(id string) (*device, error) { return s.device("id", id) }
+
+func (s *store) device(column, value string) (*device, error) {
 	var d device
-	err := s.db.QueryRow("SELECT id, name FROM devices WHERE token_hash = ?", hashToken(token)).Scan(&d.ID, &d.Name)
+	err := s.db.QueryRow("SELECT id, name, public_key FROM devices WHERE "+column+" = ?", value).Scan(&d.ID, &d.Name, &d.PublicKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return &d, err
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 func (s *store) touchDevice(id string) error {

@@ -21,10 +21,11 @@ import (
 )
 
 const (
-	cookieName = "immichupload_device"
+	deviceCookie = "immichupload_device"
+	mediaCookie  = "immichupload_media"
 	// Browsers only accept this prefix over HTTPS and from this exact host, so another
 	// subdomain cannot plant its own cookie.
-	secureCookieName = "__Host-" + cookieName
+	securePrefix = "__Host-"
 	// Browsers cap cookies at 400 days. Every visit renews it, so a device in use stays signed in.
 	cookieAge     = 400 * 24 * time.Hour
 	photosPerPage = 60
@@ -58,6 +59,7 @@ type Server struct {
 	immich       *immich
 	uploads      *uploads
 	limiter      *LoginLimiter
+	passes       passes
 	mux          *http.ServeMux
 	stop         chan struct{}
 }
@@ -88,7 +90,7 @@ func New(config Config, files fs.FS) (*Server, error) {
 	}
 	s := &Server{
 		config: config, passwordHash: sha256.Sum256([]byte(config.Password)),
-		store: store, immich: immich, uploads: uploads, limiter: NewLoginLimiter(),
+		store: store, immich: immich, uploads: uploads, limiter: NewLoginLimiter(), passes: passes{randomBytes(32)},
 		mux: http.NewServeMux(), stop: make(chan struct{}),
 	}
 	s.mux.Handle("/", static)
@@ -99,10 +101,11 @@ func New(config Config, files fs.FS) (*Server, error) {
 		return nil, fail(http.StatusNotFound, "not_found")
 	}))
 	s.mux.Handle("GET /api/session", s.api(s.session))
+	s.mux.Handle("POST /api/session", s.api(s.openSession))
 	s.mux.Handle("POST /api/login", s.api(s.login))
-	s.mux.Handle("POST /api/logout", s.api(s.logout))
+	s.mux.Handle("POST /api/logout", s.api(s.signedIn(s.logout)))
 	s.mux.Handle("GET /api/photos", s.api(s.signedIn(s.listPhotos)))
-	s.mux.Handle("GET /api/photos/{id}/{kind}", s.api(s.signedIn(s.sendMedia)))
+	s.mux.Handle("GET /api/photos/{id}/{kind}", s.api(s.sendMedia))
 	s.mux.Handle("POST /api/uploads", s.api(s.signedIn(s.createUpload)))
 	s.mux.Handle("GET /api/uploads/{id}", s.api(s.signedIn(func(_ http.ResponseWriter, r *http.Request, d *device) (any, error) {
 		return s.uploads.status(d, r.PathValue("id"))
@@ -196,15 +199,23 @@ func (s *Server) api(handle handler) http.Handler {
 
 func (s *Server) signedIn(handle func(http.ResponseWriter, *http.Request, *device) (any, error)) handler {
 	return func(w http.ResponseWriter, r *http.Request) (any, error) {
-		d, _, err := s.currentDevice(r)
+		pass, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		d, err := s.deviceWith(forAPI, pass)
 		if err != nil {
 			return nil, err
 		}
-		if d == nil {
-			return nil, fail(http.StatusUnauthorized, "signed_out")
-		}
 		return handle(w, r, d)
 	}
+}
+
+// deviceWith returns the device a pass belongs to. It fails if that has been signed out since.
+func (s *Server) deviceWith(purpose, pass string) (*device, error) {
+	if id := s.passes.check(purpose, pass); id != "" {
+		if d, err := s.store.deviceByID(id); d != nil || err != nil {
+			return d, err
+		}
+	}
+	return nil, fail(http.StatusUnauthorized, "signed_out")
 }
 
 func sameSite(r *http.Request) bool {
@@ -289,55 +300,92 @@ func (s *Server) isHTTPS(r *http.Request) bool {
 	return s.lastForwarded(r, "X-Forwarded-Proto") == "https"
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, token string, age time.Duration) {
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, name, value string, age time.Duration) {
 	cookie := http.Cookie{
-		Name: cookieName, Value: token, Path: "/", HttpOnly: true,
+		Name: name, Value: value, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(age.Seconds()),
 	}
 	if s.isHTTPS(r) {
 		cookie.Secure = true
-		if _, err := r.Cookie(cookieName); err == nil {
+		if _, err := r.Cookie(name); err == nil {
 			// Left over from a visit without HTTPS
 			old := cookie
 			old.Value, old.MaxAge = "", -1
 			http.SetCookie(w, &old)
 		}
-		cookie.Name = secureCookieName
+		cookie.Name = securePrefix + name
 	}
 	http.SetCookie(w, &cookie)
 }
 
-func (s *Server) currentDevice(r *http.Request) (*device, string, error) {
-	names := []string{secureCookieName, cookieName}
+func (s *Server) cookie(r *http.Request, name string) string {
+	names := []string{securePrefix + name, name}
 	if s.isHTTPS(r) {
 		names = names[:1] // the other one could come from another subdomain
 	}
 	for _, name := range names {
-		if cookie, err := r.Cookie(name); err == nil && tokenPattern.MatchString(cookie.Value) {
-			d, err := s.store.findDevice(cookie.Value)
-			return d, cookie.Value, err
+		if cookie, err := r.Cookie(name); err == nil {
+			return cookie.Value
 		}
 	}
-	return nil, "", nil
+	return ""
 }
 
-func (s *Server) session(w http.ResponseWriter, r *http.Request) (any, error) {
-	d, token, err := s.currentDevice(r)
+func (s *Server) deviceToken(r *http.Request) string {
+	if token := s.cookie(r, deviceCookie); tokenPattern.MatchString(token) {
+		return token
+	}
+	return ""
+}
+
+// session tells a device what it has to sign to open a session, or why it has to sign in.
+func (s *Server) session(_ http.ResponseWriter, r *http.Request) (any, error) {
+	token := s.deviceToken(r)
+	d, err := s.store.findDevice(token)
 	if err != nil {
 		return nil, err
 	}
-	if d == nil {
-		name, err := s.store.lockedName(token)
-		if err != nil || name == "" {
-			return map[string]any{"signedIn": false}, err
-		}
-		return map[string]any{"signedIn": false, "passwordChanged": true, "name": name}, nil
+	if d != nil {
+		challenge := s.passes.issue(forChallenge, d.ID, challengeLifetime)
+		return map[string]any{"signedIn": false, "name": d.Name, "challenge": challenge}, nil
+	}
+	name, err := s.store.lockedName(token)
+	if err != nil || name == "" {
+		return map[string]any{"signedIn": false}, err
+	}
+	return map[string]any{"signedIn": false, "passwordChanged": true, "name": name}, nil
+}
+
+// openSession gives a device its passes, after it has proven that it still has its key.
+func (s *Server) openSession(w http.ResponseWriter, r *http.Request) (any, error) {
+	var input struct {
+		Challenge string
+		Signature []byte
+	}
+	if err := readJSON(w, r, &input); err != nil {
+		return nil, err
+	}
+	token := s.deviceToken(r)
+	d, err := s.store.findDevice(token)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil || s.passes.check(forChallenge, input.Challenge) != d.ID {
+		return nil, fail(http.StatusUnauthorized, "signed_out")
+	}
+	if !signedBy(d.PublicKey, input.Challenge, input.Signature) {
+		slog.Warn("Refused a device without the right key, its cookie may have been copied", "name", d.Name, "client", s.clientIP(r))
+		return nil, fail(http.StatusUnauthorized, "signed_out")
 	}
 	if err := s.store.touchDevice(d.ID); err != nil {
 		return nil, err
 	}
-	s.setCookie(w, r, token, cookieAge)
-	result := map[string]any{"signedIn": true, "name": d.Name, "chunkSize": s.config.ChunkSize}
+	s.setCookie(w, r, deviceCookie, token, cookieAge)
+	s.setCookie(w, r, mediaCookie, s.passes.issue(forMedia, d.ID, ProofLifetime), ProofLifetime)
+	result := map[string]any{
+		"signedIn": true, "name": d.Name, "chunkSize": s.config.ChunkSize,
+		"pass": s.passes.issue(forAPI, d.ID, ProofLifetime), "passSeconds": ProofLifetime.Seconds(),
+	}
 	info, err := s.immich.getInfo()
 	if err != nil {
 		var known *apiError
@@ -353,7 +401,10 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) (any, error) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
-	var input struct{ Name, Password string }
+	var input struct {
+		Name, Password string
+		PublicKey      []byte
+	}
 	if err := readJSON(w, r, &input); err != nil {
 		return nil, err
 	}
@@ -362,6 +413,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, fail(http.StatusBadRequest, "name_missing")
 	}
 	name = name[:min(len(name), 40)]
+	if parsePublicKey(input.PublicKey) == nil {
+		return nil, fail(http.StatusBadRequest, "invalid_request")
+	}
 
 	ip := s.clientIP(r)
 	if wait := s.limiter.Attempt(ip, time.Now()); wait > 0 {
@@ -378,41 +432,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	s.limiter.succeeded(ip)
 
-	previous, oldToken, err := s.currentDevice(r)
+	token, err := s.store.createDevice(string(name), input.PublicKey, s.deviceToken(r))
 	if err != nil {
 		return nil, err
 	}
-	if previous != nil {
-		if _, err := s.store.revoke(previous.ID); err != nil {
-			return nil, err
-		}
-	}
-	token, err := s.store.createDevice(string(name))
-	if err != nil {
-		return nil, err
-	}
-	if oldToken != "" && previous == nil {
-		if err := s.store.takeOver(oldToken, token, string(name)); err != nil {
-			return nil, err
-		}
-	}
-	s.setCookie(w, r, token, cookieAge)
+	s.setCookie(w, r, deviceCookie, token, cookieAge)
 	slog.Info("Signed in", "name", string(name), "client", ip)
 	return struct{}{}, nil
 }
 
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
-	d, _, err := s.currentDevice(r)
-	if err != nil {
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, d *device) (any, error) {
+	if _, err := s.store.revoke(d.ID); err != nil {
 		return nil, err
 	}
-	if d != nil {
-		if _, err := s.store.revoke(d.ID); err != nil {
-			return nil, err
-		}
-		slog.Info("Signed out", "name", d.Name)
-	}
-	s.setCookie(w, r, "", -time.Second)
+	slog.Info("Signed out", "name", d.Name)
+	s.setCookie(w, r, deviceCookie, "", -time.Second)
+	s.setCookie(w, r, mediaCookie, "", -time.Second)
 	// Photos should not stay behind on a shared computer.
 	w.Header().Set("Clear-Site-Data", `"cache"`)
 	return struct{}{}, nil
@@ -501,7 +536,11 @@ func (s *Server) listPhotos(_ http.ResponseWriter, r *http.Request, d *device) (
 }
 
 // sendMedia passes a photo or video on from Immich, but only to the device that uploaded it.
-func (s *Server) sendMedia(w http.ResponseWriter, r *http.Request, d *device) (any, error) {
+func (s *Server) sendMedia(w http.ResponseWriter, r *http.Request) (any, error) {
+	d, err := s.deviceWith(forMedia, s.cookie(r, mediaCookie))
+	if err != nil {
+		return nil, err
+	}
 	id, kind := r.PathValue("id"), r.PathValue("kind")
 	if mediaRoutes[kind] == "" || !uuidPattern.MatchString(id) {
 		return nil, fail(http.StatusNotFound, "not_found")

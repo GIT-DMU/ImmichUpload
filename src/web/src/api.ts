@@ -1,3 +1,5 @@
+import { sign } from './device';
+
 type Details = Record<string, string | number | undefined>;
 
 export class ApiError extends Error {
@@ -25,11 +27,79 @@ interface Options {
   onProgress?: (sent: number) => void;
 }
 
+export interface Session {
+  signedIn?: boolean;
+  /** Signed out because of a new password. The name is still known. */
+  passwordChanged?: boolean;
+  /** The server knows the device, but it could not prove that it is the same one. */
+  confirmDevice?: boolean;
+  name?: string;
+  albumName?: string;
+  problem?: string;
+  canView?: boolean;
+  chunkSize?: number;
+}
+
+/* The server gives out passes for a short time to devices that prove that they have their key. */
+
+let pass: string | undefined;
+let renewAt = 0;
+let opening: Promise<Session> | undefined;
+
+/** Proves who we are and gets a new pass. Without one, the answer tells why we have to sign in. */
+export function openSession(): Promise<Session> {
+  opening ??= prove().finally(() => (opening = undefined));
+  return opening;
+}
+
+async function prove(): Promise<Session> {
+  const { challenge, ...known } = await send<Session & { challenge?: string }>('GET', '/api/session');
+  if (!challenge) return known;
+  const signature = await sign(challenge).catch(() => undefined);
+  if (!signature) return { ...known, confirmDevice: true };
+  try {
+    const answer = await send<Session & { pass: string; passSeconds: number }>('POST', '/api/session', {
+      json: { challenge, signature },
+    });
+    pass = answer.pass;
+    renewAt = Date.now() + (answer.passSeconds * 1000) / 2;
+    return answer;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return { ...known, confirmDevice: true };
+    throw error;
+  }
+}
+
+async function renew() {
+  if (!(await openSession()).signedIn) throw new ApiError(401);
+}
+
+// Pictures and videos use a pass as well, so it has to stay valid while someone is looking at them.
+function keepValid() {
+  if (pass && document.visibilityState === 'visible' && Date.now() > renewAt) renew().catch(() => {});
+}
+setInterval(keepValid, 30_000);
+document.addEventListener('visibilitychange', keepValid);
+
+/** Sends a request as the device that is signed in. */
+export async function request<T = unknown>(method: string, url: string, options: Options = {}): Promise<T> {
+  if (!pass || Date.now() > renewAt) await renew();
+  try {
+    return await send<T>(method, url, options);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    // For example because the server was restarted
+    await renew();
+    return send<T>(method, url, options);
+  }
+}
+
 /** XMLHttpRequest instead of fetch, because fetch cannot report upload progress. */
-export function request<T = unknown>(method: string, url: string, { json, body, onProgress }: Options = {}) {
+export function send<T = unknown>(method: string, url: string, { json, body, onProgress }: Options = {}) {
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(method, url);
+    if (pass) xhr.setRequestHeader('authorization', `Bearer ${pass}`);
     if (json) xhr.setRequestHeader('content-type', 'application/json');
     if (body) xhr.setRequestHeader('content-type', 'application/octet-stream');
     if (onProgress) {
