@@ -9,10 +9,13 @@ import { loadSession, session } from './session';
 import { loadSharedFiles } from './shared';
 import { resume, uploads } from './uploads';
 
+let timer: number | undefined;
+
 async function start() {
+  clearTimeout(timer);
   if (!(await loadSession())) {
     // Opened without a connection. Try again until there is one.
-    setTimeout(start, 5000);
+    timer = window.setTimeout(start, 5000);
     return;
   }
   if (!session.current.signedIn) return;
@@ -20,7 +23,7 @@ async function start() {
   reloadPhotos();
   await loadSharedFiles();
   // Immich may only be restarting.
-  if (session.current.problem) setTimeout(start, 30_000);
+  if (session.current.problem) timer = window.setTimeout(start, 30_000);
 }
 
 watch(

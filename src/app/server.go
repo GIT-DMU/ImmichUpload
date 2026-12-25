@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,6 +62,7 @@ type Server struct {
 	uploads      *uploads
 	limiter      *LoginLimiter
 	passes       passes
+	warnings     warnings
 	mux          *http.ServeMux
 	stop         chan struct{}
 }
@@ -186,7 +188,7 @@ func (s *Server) api(handle handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-App-Version", s.version) // pages that are still open notice an update by this
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameSite(r) {
-			slog.Warn("Refused a request from another website", "origin", r.Header.Get("Origin"), "host", r.Host)
+			s.warnings.log("Refused a request from another website", "origin", r.Header.Get("Origin"), "host", r.Host)
 			writeError(w, fail(http.StatusForbidden, "foreign_site"))
 			return
 		}
@@ -194,7 +196,7 @@ func (s *Server) api(handle handler) http.Handler {
 		if err != nil {
 			var known *apiError
 			if errors.As(err, &known) && known.code == "invalid_request" {
-				slog.Warn("Refused an invalid request, the page may be outdated", "request", r.Method+" "+r.URL.Path, "client", s.clientIP(r))
+				s.warnings.log("Refused an invalid request, the page may be outdated", "request", r.Method+" "+r.URL.Path, "client", s.clientIP(r))
 			}
 			writeError(w, logged(err, "request", r.Method+" "+r.URL.Path))
 		} else if result != nil {
@@ -253,6 +255,30 @@ func writeError(w http.ResponseWriter, err error) {
 		body[name] = value
 	}
 	writeJSON(w, known.status, body)
+}
+
+// warnings are about requests that anybody can send. To keep them from filling the disk, each one is
+// logged once a minute at most, and shortened.
+type warnings struct {
+	mutex sync.Mutex
+	last  map[string]time.Time
+}
+
+func (w *warnings) log(message string, details ...string) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	if time.Since(w.last[message]) < time.Minute {
+		return
+	}
+	if w.last == nil {
+		w.last = map[string]time.Time{}
+	}
+	w.last[message] = time.Now()
+	values := make([]any, len(details))
+	for i, detail := range details {
+		values[i] = detail[:min(len(detail), 100)]
+	}
+	slog.Warn(message, values...)
 }
 
 // logged writes an unexpected error to the log and returns what the browser may know about it.
@@ -427,7 +453,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 
 	ip := s.clientIP(r)
-	if wait := s.limiter.Attempt(ip, time.Now()); wait > 0 {
+	oldToken := s.deviceToken(r)
+	known, err := s.store.knows(oldToken)
+	if err != nil {
+		return nil, err
+	}
+	client := ip
+	if known {
+		client = "device " + hashToken(oldToken)[:16]
+	}
+	if wait := s.limiter.Attempt(client, known, time.Now()); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		return nil, &apiError{
 			status: http.StatusTooManyRequests, code: "too_many_attempts",
@@ -439,9 +474,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 		slog.Warn("Wrong password", "client", ip)
 		return nil, fail(http.StatusUnauthorized, "wrong_password")
 	}
-	s.limiter.succeeded(ip)
+	s.limiter.succeeded(client, known)
 
-	token, err := s.store.createDevice(string(name), input.PublicKey, s.deviceToken(r))
+	token, err := s.store.createDevice(string(name), input.PublicKey, oldToken)
 	if err != nil {
 		return nil, err
 	}

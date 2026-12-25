@@ -24,10 +24,11 @@ async function signIn() {
   busy.value = true;
   error.value = '';
   try {
-    const publicKey = await createKey().catch(() => {
+    const { publicKey, keep } = await createKey().catch(() => {
       throw new ApiError(400, { error: canHaveKey ? 'no_storage' : 'https_needed' });
     });
     await send('POST', '/api/login', { json: { name: name.value, password: password.value, publicKey } });
+    await keep();
     emit('signedIn');
   } catch (failure) {
     // An outdated page may no longer be able to sign in.

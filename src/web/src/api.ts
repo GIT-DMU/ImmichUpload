@@ -73,7 +73,8 @@ export function openSession(): Promise<Session> {
 async function prove(): Promise<Session> {
   const { challenge, ...known } = await send<Session & { challenge?: string }>('GET', '/api/session');
   if (!challenge) return known;
-  const signature = await sign(challenge).catch(() => undefined);
+  // Phones sometimes fail to open the storage right after waking up. That does not mean that the key is gone.
+  const signature = await sign(challenge).catch(() => sign(challenge));
   if (!signature) return { ...known, confirmDevice: true };
   try {
     const answer = await send<Session & { pass: string; passSeconds: number }>('POST', '/api/session', {

@@ -472,11 +472,10 @@ func TestSigningInNeedsAKey(t *testing.T) {
 	a := start(t)
 	weak, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	weakKey, _ := x509.MarshalPKIXPublicKey(&weak.PublicKey)
-	for _, key := range [][]byte{nil, []byte("x"), weakKey} {
-		a.equal(a.send("POST", "/api/login", map[string]any{"name": "Oma", "password": testPassword, "publicKey": key}).status, 400)
-	}
 	client := newUUID()
-	a.equal(a.send("POST", "/api/login", map[string]any{"name": "Oma", "password": testPassword}, "X-Forwarded-For", client).status, 400)
+	for _, key := range [][]byte{nil, []byte("x"), weakKey} {
+		a.equal(a.send("POST", "/api/login", map[string]any{"name": "Oma", "password": testPassword, "publicKey": key}, "X-Forwarded-For", client).status, 400)
+	}
 	a.equal(len(logs.find("level=WARN", "invalid request", "POST /api/login", client)), 1)
 }
 
@@ -486,7 +485,7 @@ func TestDevicesFromBeforeKeysSignInOnceMore(t *testing.T) {
 	a.stop()
 	db, err := sql.Open("sqlite", filepath.Join(a.dir, "immichupload.db"))
 	a.must(err)
-	_, err = db.Exec("ALTER TABLE devices DROP COLUMN public_key")
+	_, err = db.Exec("ALTER TABLE devices DROP COLUMN public_key; ALTER TABLE devices DROP COLUMN previous_hash")
 	a.must(err)
 	a.must(db.Close())
 	a.run()
@@ -506,6 +505,72 @@ func TestVersionCanBeHidden(t *testing.T) {
 	a.run()
 	a.equal(a.session().body["signedIn"], true)
 	a.equal(a.session().body["version"], nil)
+}
+
+func TestLostSignInAnswerKeepsTheUploads(t *testing.T) {
+	a := start(t)
+	a.upload([]byte("x"), "a.jpg")
+	signIn := func(cookie string) string {
+		result := a.loginAs("Oma", a.env["UPLOAD_PASSWORD"], "Cookie", cookie)
+		a.equal(result.status, 200)
+		return deviceCookie(result)
+	}
+	total := func(cookie string) any { return a.call("GET", "/api/photos", nil, "Cookie", cookie).body["total"] }
+	for _, password := range []string{testPassword, "something new"} {
+		a.restart(password)
+		signIn(a.cookie) // the answer never arrives
+		signIn(a.cookie)
+		again := signIn(a.cookie)
+		a.equal(total(again), 1)
+		// From now on the old cookie is worth nothing.
+		a.equal(total(signIn(a.cookie)), 0)
+		a.equal(total(again), 1)
+		a.cookie = again
+	}
+}
+
+func TestUploadThatEndsAfterSigningInAgainIsKept(t *testing.T) {
+	a := start(t)
+	a.immich.delay = 300 * time.Millisecond
+	url, pass := a.sendFile([]byte("x"), "a.jpg"), a.pass()
+	done := make(chan int)
+	go func() { done <- a.send("POST", url+"/finish", nil, "Authorization", "Bearer "+pass).status }()
+	time.Sleep(100 * time.Millisecond)
+	again := deviceCookie(a.loginAs("Oma", testPassword, "Cookie", a.cookie))
+	a.equal(<-done, 200)
+	a.equal(a.call("GET", "/api/photos", nil, "Cookie", again).body["total"], 1)
+}
+
+func TestAttackDoesNotLockOutKnownDevices(t *testing.T) {
+	a := start(t)
+	for i := range 200 {
+		a.equal(a.login("wrong", fmt.Sprintf("10.5.%d.%d", i/10, i)).status, 401)
+	}
+	a.equal(a.login(testPassword, "10.6.0.1").status, 429)
+	a.restart(testPassword)
+	for i := range 200 {
+		a.equal(a.login("wrong", fmt.Sprintf("10.5.%d.%d", i/10, i)).status, 401)
+	}
+	a.equal(a.login(testPassword, "10.6.0.1", "Cookie", "immichupload_device="+strings.Repeat("a", 43)).status, 429)
+	a.equal(a.login(testPassword, "10.6.0.1", "Cookie", a.cookie).status, 200)
+
+	// A known device has its own limit, no matter where it is.
+	a.cookie = deviceCookie(a.loginAs("Oma", testPassword, "Cookie", a.cookie))
+	for i := range 10 {
+		a.equal(a.login("wrong", fmt.Sprintf("10.7.%d.1", i), "Cookie", a.cookie).status, 401)
+	}
+	a.equal(a.login(testPassword, "10.8.0.1", "Cookie", a.cookie).status, 429)
+}
+
+func TestStrangersCannotFillTheLog(t *testing.T) {
+	a := start(t)
+	origin := "https://" + newUUID() + "."
+	for range 20 {
+		a.equal(a.send("POST", "/api/login", nil, "Origin", origin+strings.Repeat("x", 20_000)).status, 403)
+	}
+	lines := logs.find(origin)
+	a.equal(len(lines), 1)
+	a.equal(len(lines[0]) < 500, true)
 }
 
 func TestPlainCookieDoesNotCountOverHTTPS(t *testing.T) {
@@ -593,27 +658,27 @@ func TestWrongPasswordsAreBlockedPerClient(t *testing.T) {
 func TestLimiterCountsIPv6NetworksAndCapsTheTotal(t *testing.T) {
 	limiter, now := app.NewLoginLimiter(), time.Now()
 	for i := range 10 {
-		if limiter.Attempt(fmt.Sprintf("2001:db8:0:1::%x", i+1), now) != 0 {
+		if limiter.Attempt(fmt.Sprintf("2001:db8:0:1::%x", i+1), false, now) != 0 {
 			t.Fatal("blocked too early")
 		}
 	}
-	if limiter.Attempt("2001:db8:0:1:ffff::1", now) == 0 {
+	if limiter.Attempt("2001:db8:0:1:ffff::1", false, now) == 0 {
 		t.Fatal("the same /64 has to be blocked")
 	}
 	for i := range 190 {
-		if limiter.Attempt(fmt.Sprintf("10.0.%d.1", i), now) != 0 {
+		if limiter.Attempt(fmt.Sprintf("10.0.%d.1", i), false, now) != 0 {
 			t.Fatal("blocked too early")
 		}
 	}
 	for i := range 1000 {
-		if limiter.Attempt(fmt.Sprintf("2001:db8:1:%x::1", i), now) == 0 {
+		if limiter.Attempt(fmt.Sprintf("2001:db8:1:%x::1", i), false, now) == 0 {
 			t.Fatal("the total has to be capped")
 		}
 	}
 	if limiter.Len() > 200 {
 		t.Fatal("blocked attempts must not use memory")
 	}
-	if limiter.Attempt("192.0.2.1", now.Add(15*time.Minute)) != 0 {
+	if limiter.Attempt("192.0.2.1", false, now.Add(15*time.Minute)) != 0 {
 		t.Fatal("the block has to end")
 	}
 }
@@ -621,10 +686,10 @@ func TestLimiterCountsIPv6NetworksAndCapsTheTotal(t *testing.T) {
 func TestLimiterIgnoresPorts(t *testing.T) {
 	limiter, now := app.NewLoginLimiter(), time.Now()
 	for i := range 10 {
-		limiter.Attempt(fmt.Sprintf("192.0.2.7:%d", 1000+i), now)
-		limiter.Attempt(fmt.Sprintf("[2001:db8::1]:%d", 1000+i), now)
+		limiter.Attempt(fmt.Sprintf("192.0.2.7:%d", 1000+i), false, now)
+		limiter.Attempt(fmt.Sprintf("[2001:db8::1]:%d", 1000+i), false, now)
 	}
-	if limiter.Attempt("192.0.2.7", now) == 0 || limiter.Attempt("2001:db8::2", now) == 0 {
+	if limiter.Attempt("192.0.2.7", false, now) == 0 || limiter.Attempt("2001:db8::2", false, now) == 0 {
 		t.Fatal("the port must not matter")
 	}
 }

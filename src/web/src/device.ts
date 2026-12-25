@@ -18,7 +18,13 @@ async function withStore<T>(mode: IDBTransactionMode, use: (store: IDBObjectStor
   opening.onupgradeneeded = () => opening.result.createObjectStore('keys');
   const database = await finished(opening);
   try {
-    return await finished(use(database.transaction('keys', mode).objectStore('keys')));
+    const transaction = database.transaction('keys', mode);
+    const stored = new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+    const [result] = await Promise.all([finished(use(transaction.objectStore('keys'))), stored]);
+    return result;
   } finally {
     database.close();
   }
@@ -26,11 +32,17 @@ async function withStore<T>(mode: IDBTransactionMode, use: (store: IDBObjectStor
 
 const encode = (data: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(data)));
 
-/** Creates a new key for this device and returns the public part. */
-export async function createKey(): Promise<string> {
+/**
+ * Creates a new key for this device. It replaces the current one with keep(), after the server has
+ * accepted it. Until then another open tab may still need the current one.
+ */
+export async function createKey() {
   const { privateKey, publicKey } = await crypto.subtle.generateKey(ALGORITHM, false, ['sign', 'verify']);
-  await withStore('readwrite', (store) => store.put(privateKey, 'private'));
-  return encode(await crypto.subtle.exportKey('spki', publicKey));
+  await withStore('readwrite', (store) => store.put(privateKey, 'new'));
+  return {
+    publicKey: encode(await crypto.subtle.exportKey('spki', publicKey)),
+    keep: () => withStore('readwrite', (store) => store.put(privateKey, 'private')),
+  };
 }
 
 /** Signs a text, or returns nothing if this device has no key (any more). */

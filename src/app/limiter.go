@@ -40,8 +40,9 @@ func NewLoginLimiter() *LoginLimiter {
 	return &LoginLimiter{clients: map[string]*attempts{}}
 }
 
-// Attempt counts one sign-in. The result is how long to wait, or 0 if it may go ahead.
-func (l *LoginLimiter) Attempt(ip string, now time.Time) time.Duration {
+// Attempt counts one sign-in. The result is how long to wait, or 0 if it may go ahead. Devices the
+// server knows only have a limit of their own, so that an attack on the page does not lock them out.
+func (l *LoginLimiter) Attempt(client string, known bool, now time.Time) time.Duration {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	if !now.Before(l.total.resetAt) {
@@ -52,23 +53,25 @@ func (l *LoginLimiter) Attempt(ip string, now time.Time) time.Duration {
 			}
 		}
 	}
-	key := clientKey(ip)
-	client := l.clients[key]
-	if client != nil && !now.Before(client.resetAt) {
-		client = nil
+	key := clientKey(client)
+	mine := l.clients[key]
+	if mine != nil && !now.Before(mine.resetAt) {
+		mine = nil
 	}
-	if client != nil && client.count >= attemptsPerClient {
-		return client.refuse(now, "Too many wrong passwords, sign-in is blocked for this client", key)
+	if mine != nil && mine.count >= attemptsPerClient {
+		return mine.refuse(now, "Too many wrong passwords, sign-in is blocked for this client", key)
 	}
-	if l.total.count >= attemptsTotal {
-		return l.total.refuse(now, "Too many wrong passwords, sign-in is blocked for everyone", key)
+	if !known && l.total.count >= attemptsTotal {
+		return l.total.refuse(now, "Too many wrong passwords, sign-in is blocked for all new devices", key)
 	}
-	if client == nil {
-		client = &attempts{resetAt: now.Add(limiterWindow)}
-		l.clients[key] = client
+	if mine == nil {
+		mine = &attempts{resetAt: now.Add(limiterWindow)}
+		l.clients[key] = mine
 	}
-	client.count++
-	l.total.count++
+	mine.count++
+	if !known {
+		l.total.count++
+	}
 	return 0
 }
 
@@ -80,11 +83,13 @@ func (l *LoginLimiter) Len() int {
 }
 
 // succeeded takes back the last attempt: a correct password is not a failed one.
-func (l *LoginLimiter) succeeded(ip string) {
+func (l *LoginLimiter) succeeded(client string, known bool) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
-	delete(l.clients, clientKey(ip))
-	l.total.count = max(0, l.total.count-1)
+	delete(l.clients, clientKey(client))
+	if !known {
+		l.total.count = max(0, l.total.count-1)
+	}
 }
 
 // clientKey treats an IPv6 /64 as one client, because one connection usually owns all of it.

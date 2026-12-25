@@ -25,6 +25,8 @@ const schema = `
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL,
 		token_hash TEXT NOT NULL UNIQUE,
+		-- Still counts for signing in until the first session, in case the new cookie never arrived
+		previous_hash TEXT NOT NULL DEFAULT '',
 		public_key BLOB NOT NULL DEFAULT x'',
 		created_at TEXT NOT NULL,
 		last_seen_at TEXT NOT NULL
@@ -87,21 +89,26 @@ func openStore(dataDir string) (*store, error) {
 		db.Close()
 		return nil, fmt.Errorf("The database in DATA_DIR (%s) cannot be used. Is the folder writable for this user? %w", dataDir, err)
 	}
-	if err := addPublicKeys(db); err != nil {
+	if err := addColumns(db); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &store{db}, nil
 }
 
-// addPublicKeys updates databases from before devices had a key. These devices sign in once more.
-func addPublicKeys(db *sql.DB) error {
-	var exists bool
-	err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('devices') WHERE name = 'public_key')").Scan(&exists)
-	if err == nil && !exists {
-		_, err = db.Exec("ALTER TABLE devices ADD COLUMN public_key BLOB NOT NULL DEFAULT x''")
+// addColumns updates databases of earlier versions. Devices without a key sign in once more.
+func addColumns(db *sql.DB) error {
+	for name, kind := range map[string]string{"public_key": "BLOB NOT NULL DEFAULT x''", "previous_hash": "TEXT NOT NULL DEFAULT ''"} {
+		var exists bool
+		err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('devices') WHERE name = ?)", name).Scan(&exists)
+		if err == nil && !exists {
+			_, err = db.Exec("ALTER TABLE devices ADD COLUMN " + name + " " + kind)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	return nil
 }
 
 func (s *store) close() error { return s.db.Close() }
@@ -120,7 +127,7 @@ func randomBytes(count int) []byte {
 }
 
 // createDevice signs in a device. With the cookie of an earlier sign-in, it replaces that one. If the
-// name is the same as well, it is the same person and keeps the uploads.
+// name is the same as well, it is the same person and keeps the ID and with it the uploads.
 func (s *store) createDevice(name string, publicKey []byte, oldToken string) (token string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -128,25 +135,38 @@ func (s *store) createDevice(name string, publicKey []byte, oldToken string) (to
 	}
 	defer tx.Rollback()
 	token = base64.RawURLEncoding.EncodeToString(randomBytes(32))
-	id, now := hex.EncodeToString(randomBytes(8)), timestamp()
-	if _, err := tx.Exec(`INSERT INTO devices (id, name, token_hash, public_key, created_at, last_seen_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, id, name, hashToken(token), publicKey, now, now); err != nil {
+	id, oldHash, now := hex.EncodeToString(randomBytes(8)), "", timestamp()
+	if oldToken != "" {
+		oldHash = hashToken(oldToken)
+		for _, statement := range []string{
+			"DELETE FROM devices WHERE token_hash = ?1 OR previous_hash = ?1 RETURNING id, name",
+			"DELETE FROM locked_devices WHERE token_hash = ?1 RETURNING id, name",
+		} {
+			var oldID, oldName string
+			err := tx.QueryRow(statement, oldHash).Scan(&oldID, &oldName)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return "", err
+			}
+			if err == nil && oldName == name {
+				id = oldID
+			}
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO devices (id, name, token_hash, previous_hash, public_key, created_at, last_seen_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, id, name, hashToken(token), oldHash, publicKey, now, now); err != nil {
 		return "", err
 	}
-	for _, table := range []string{"devices", "locked_devices"} {
-		var oldID, oldName string
-		err := tx.QueryRow("DELETE FROM "+table+" WHERE token_hash = ? RETURNING id, name", hashToken(oldToken)).Scan(&oldID, &oldName)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err == nil && oldName == name {
-			_, err = tx.Exec("UPDATE uploads SET device_id = ? WHERE device_id = ?", id, oldID)
-		}
-		if err != nil {
-			return "", err
-		}
-	}
 	return token, tx.Commit()
+}
+
+// knows tells if a token belongs to a device that is or was signed in.
+func (s *store) knows(token string) (known bool, err error) {
+	if token == "" {
+		return false, nil
+	}
+	err = s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM devices WHERE token_hash = ?1 OR previous_hash = ?1)
+		OR EXISTS (SELECT 1 FROM locked_devices WHERE token_hash = ?1)`, hashToken(token)).Scan(&known)
+	return known, err
 }
 
 // usePassword signs out all devices if the password is not the one from the last start. The result
@@ -228,7 +248,7 @@ func (s *store) device(column, value string) (*device, error) {
 }
 
 func (s *store) touchDevice(id string) error {
-	_, err := s.db.Exec("UPDATE devices SET last_seen_at = ? WHERE id = ?", timestamp(), id)
+	_, err := s.db.Exec("UPDATE devices SET last_seen_at = ?, previous_hash = '' WHERE id = ?", timestamp(), id)
 	return err
 }
 
@@ -278,8 +298,10 @@ func (s *store) listUploads(limit int) ([]loggedUpload, error) {
 func (s *store) listPhotos(deviceID string, before int64, limit int) ([]photo, error) {
 	return query(s.db, func(rows *sql.Rows, p *photo) error {
 		return rows.Scan(&p.ID, &p.Name, &p.UploadedAt, &p.cursor)
-	}, `SELECT asset_id, file_name, created_at, MAX(rowid) AS cursor
-		FROM uploads WHERE device_id = ? GROUP BY asset_id HAVING cursor < ? ORDER BY cursor DESC LIMIT ?`,
+	}, `SELECT asset_id, file_name, created_at, rowid FROM uploads WHERE rowid IN (
+			SELECT MAX(rowid) AS newest FROM uploads
+			WHERE device_id = ? GROUP BY asset_id HAVING newest < ? ORDER BY newest DESC LIMIT ?
+		) ORDER BY rowid DESC`,
 		deviceID, before, limit)
 }
 

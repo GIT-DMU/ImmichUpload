@@ -11,6 +11,8 @@ services:
       APP_TITLE: ${APP_TITLE:-ImmichUpload}
       APP_LANGUAGE: ${APP_LANGUAGE:-en}
       SHOW_VERSION: ${SHOW_VERSION:-true}
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-4096}
+      CHUNK_SIZE_MB: ${CHUNK_SIZE_MB:-16}
       # Only behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto
       TRUST_PROXY: "true"
     volumes:
