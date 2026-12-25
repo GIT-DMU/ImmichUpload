@@ -62,7 +62,7 @@ jobs:
       # The last release this is based on
       - id: version
         run: |
-          tag=$(git describe --tags --abbrev=0 --match 'v*')
+          tag=$(git tag --merged HEAD --list 'v*' --sort=-version:refname | head -n 1)
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
