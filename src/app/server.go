@@ -30,8 +30,8 @@ const (
 	photosPerPage = 60
 )
 
-// A connection may be slow, but not silent. Shorter in the tests.
-var silenceTimeout = time.Minute
+// SilenceTimeout closes connections that are not just slow, but silent. Shorter in the tests.
+var SilenceTimeout = time.Minute
 
 var (
 	tokenPattern   = regexp.MustCompile(`^[\w-]{43}$`)
@@ -57,7 +57,7 @@ type Server struct {
 	store        *store
 	immich       *immich
 	uploads      *uploads
-	limiter      *loginLimiter
+	limiter      *LoginLimiter
 	mux          *http.ServeMux
 	stop         chan struct{}
 }
@@ -88,7 +88,7 @@ func New(config Config, files fs.FS) (*Server, error) {
 	}
 	s := &Server{
 		config: config, passwordHash: sha256.Sum256([]byte(config.Password)),
-		store: store, immich: immich, uploads: uploads, limiter: newLoginLimiter(),
+		store: store, immich: immich, uploads: uploads, limiter: NewLoginLimiter(),
 		mux: http.NewServeMux(), stop: make(chan struct{}),
 	}
 	s.mux.Handle("/", static)
@@ -145,16 +145,17 @@ func (s *Server) housekeeping() {
 		case <-s.stop:
 			return
 		case <-ticker.C:
-			if err := s.cleanUp(); err != nil {
+			if err := s.CleanUp(time.Now()); err != nil {
 				log.Printf("Cleaning up: %v", err)
 			}
 		}
 	}
 }
 
-func (s *Server) cleanUp() error {
+// CleanUp removes everything that has expired by now.
+func (s *Server) CleanUp(now time.Time) error {
 	// The cookie is gone by then, so nobody can miss the token.
-	if err := s.store.removeUnused(time.Now().Add(-cookieAge)); err != nil {
+	if err := s.store.removeUnused(now.Add(-cookieAge)); err != nil {
 		return err
 	}
 	devices, err := s.store.listDevices()
@@ -165,7 +166,7 @@ func (s *Server) cleanUp() error {
 	for _, d := range devices {
 		signedIn[d.ID] = true
 	}
-	s.uploads.cleanUp(signedIn)
+	s.uploads.cleanUp(signedIn, now)
 	return nil
 }
 
@@ -177,7 +178,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Nobody may keep a connection busy by announcing a body and never sending it. Chunks extend
 		// this while data arrives. Requests without a body must not have a deadline, it would also end
 		// a long answer.
-		http.NewResponseController(w).SetReadDeadline(time.Now().Add(silenceTimeout))
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(SilenceTimeout))
 	}
 	s.mux.ServeHTTP(w, r)
 }
@@ -362,7 +363,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	name = name[:min(len(name), 40)]
 
 	ip := s.clientIP(r)
-	if wait := s.limiter.attempt(ip, time.Now()); wait > 0 {
+	if wait := s.limiter.Attempt(ip, time.Now()); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		return nil, &apiError{
 			status: http.StatusTooManyRequests, code: "too_many_attempts",
@@ -458,7 +459,7 @@ type patientReader struct {
 }
 
 func (r *patientReader) Read(buffer []byte) (int, error) {
-	r.controller.SetReadDeadline(time.Now().Add(silenceTimeout))
+	r.controller.SetReadDeadline(time.Now().Add(SilenceTimeout))
 	return r.Reader.Read(buffer)
 }
 
@@ -552,6 +553,6 @@ type patientWriter struct {
 }
 
 func (w *patientWriter) Write(data []byte) (int, error) {
-	w.controller.SetWriteDeadline(time.Now().Add(silenceTimeout))
+	w.controller.SetWriteDeadline(time.Now().Add(SilenceTimeout))
 	return w.Writer.Write(data)
 }

@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/GIT-DMU/ImmichUpload/internal/app"
-	"github.com/GIT-DMU/ImmichUpload/web"
+	"github.com/GIT-DMU/ImmichUpload/src/app"
+	"github.com/GIT-DMU/ImmichUpload/src/web"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 	case os.Args[1] == "healthcheck":
 		err = healthcheck()
 	default:
-		err = app.RunCommand(os.Args[1:], os.Stdout)
+		err = app.RunCommand(os.Getenv, os.Args[1:], os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

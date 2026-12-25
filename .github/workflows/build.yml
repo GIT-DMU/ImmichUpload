@@ -24,12 +24,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: npm ci --ignore-scripts && npm run build
-        working-directory: web
+        working-directory: src/web
       - run: test -z "$(gofmt -l .)" && go vet ./...
-      - run: go test -race ./...
+      - run: go test -race ./test
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: npm audit --audit-level=high
-        working-directory: web
+        working-directory: src/web
 
   image:
     needs: test

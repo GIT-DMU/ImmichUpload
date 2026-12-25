@@ -2,9 +2,8 @@
 !go.mod
 !go.sum
 !main.go
-!internal
 !licenses
-!web
-web/node_modules
-web/dist
+!src
+src/web/node_modules
+src/web/dist
 **/*_test.go

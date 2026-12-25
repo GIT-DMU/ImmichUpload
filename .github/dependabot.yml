@@ -5,7 +5,7 @@ updates:
     schedule: { interval: monthly }
     groups: { go: { patterns: ['*'] } }
   - package-ecosystem: npm
-    directory: /web
+    directory: /src/web
     schedule: { interval: monthly }
     groups: { web: { patterns: ['*'] } }
     ignore:

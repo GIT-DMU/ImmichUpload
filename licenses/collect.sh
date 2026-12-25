@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints the licenses of everything that ends up in the binary. Run it in the root of the
-# repository after "npm ci" in web/. The Dockerfile does this, so the list is always current.
+# repository after "npm ci" in src/web/. The Dockerfile does this, so the list is always current.
 set -eu
 
 section() {
@@ -16,8 +16,8 @@ section() {
 line=================================================================
 
 echo "ImmichUpload is licensed under the AGPL-3.0 and contains the following software, fonts and icons."
-section "Vue" web/node_modules/vue/LICENSE
-section "Google Sans" web/public/fonts/OFL.txt
+section "Vue" src/web/node_modules/vue/LICENSE
+section "Google Sans" src/web/public/fonts/OFL.txt
 section "Material Design Icons by Pictogrammers" licenses/Apache-2.0.txt
 section "Go" "$(go env GOROOT)/LICENSE"
 

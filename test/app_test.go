@@ -1,4 +1,5 @@
-package app
+// Package test checks the app from the outside, through its HTTP API and a simulated Immich.
+package test
 
 import (
 	"bytes"
@@ -17,21 +18,28 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/GIT-DMU/ImmichUpload/src/app"
 )
 
-const testPassword = "correct horse"
+const (
+	testPassword     = "correct horse"
+	megabyte         = 1 << 20
+	maxOpenPerDevice = 20
+)
 
 func init() {
-	silenceTimeout = 2 * time.Second
-	hashRounds = 1000
+	app.SilenceTimeout = 2 * time.Second
 }
 
 var testLanguages = []string{"de", "en"}
 
 type testApp struct {
 	*testing.T
-	server *Server
+	env    map[string]string
+	server *app.Server
 	url    string
+	stop   func()
 	immich *mockImmich
 	dir    string
 	cookie string
@@ -44,17 +52,29 @@ type reply struct {
 	body   map[string]any
 }
 
-func start(t *testing.T) *testApp {
+// start runs the app with a signed-in device. settings are pairs of names and values.
+func start(t *testing.T, settings ...string) *testApp {
 	t.Parallel()
 	a := &testApp{T: t, immich: newMockImmich(t), dir: t.TempDir()}
-	env := map[string]string{
+	a.env = map[string]string{
 		"IMMICH_URL": a.immich.URL + "/api/", "IMMICH_API_KEY": "key", "IMMICH_ALBUM_ID": testAlbum,
 		"UPLOAD_PASSWORD": testPassword, "APP_TITLE": "Fotos <Familie>", "TRUST_PROXY": "true",
 		"APP_LANGUAGE": "DE", "MAX_FILE_SIZE_MB": "5", "CHUNK_SIZE_MB": "1", "DATA_DIR": a.dir,
 	}
-	config, err := LoadConfig(func(name string) string { return env[name] }, testLanguages)
+	for i := 0; i < len(settings); i += 2 {
+		a.env[settings[i]] = settings[i+1]
+	}
+	a.run()
+	t.Cleanup(func() { a.stop() })
+	a.cookie = a.signIn()
+	return a
+}
+
+func (a *testApp) run() {
+	a.Helper()
+	config, err := app.LoadConfig(func(name string) string { return a.env[name] }, testLanguages)
 	a.must(err)
-	a.server, err = New(config, fstest.MapFS{
+	a.server, err = app.New(config, fstest.MapFS{
 		"index.html":      {Data: []byte(`<html lang="{{language}}"><title>{{title}}</title>`)},
 		"assets/a-123.js": {Data: []byte("1")},
 		".gitkeep":        {},
@@ -62,9 +82,15 @@ func start(t *testing.T) *testApp {
 	a.must(err)
 	server := httptest.NewServer(a.server)
 	a.url = server.URL
-	t.Cleanup(func() { server.Close(); a.server.Close() })
-	a.cookie = a.signIn()
-	return a
+	a.stop = func() { server.Close(); a.server.Close() }
+}
+
+// restart runs the app again with the same data and the given password.
+func (a *testApp) restart(password string) {
+	a.Helper()
+	a.stop()
+	a.env["UPLOAD_PASSWORD"] = password
+	a.run()
 }
 
 func (a *testApp) must(err error) {
@@ -118,7 +144,7 @@ func (a *testApp) login(password, ip string, headers ...string) reply {
 
 func (a *testApp) signIn() string {
 	a.Helper()
-	result := a.login(testPassword, "10.0.0.1")
+	result := a.login(a.env["UPLOAD_PASSWORD"], "10.0.0.1")
 	a.equal(result.status, 200)
 	return strings.Split(result.header.Get("Set-Cookie"), ";")[0]
 }
@@ -153,14 +179,14 @@ func (a *testApp) incoming() int {
 
 func TestConfigReportsEveryProblem(t *testing.T) {
 	env := map[string]string{"UPLOAD_PASSWORD": "short", "CHUNK_SIZE_MB": "x", "APP_LANGUAGE": "fr"}
-	_, err := LoadConfig(func(name string) string { return env[name] }, testLanguages)
+	_, err := app.LoadConfig(func(name string) string { return env[name] }, testLanguages)
 	for _, name := range []string{"IMMICH_URL", "IMMICH_API_KEY", "IMMICH_ALBUM_ID", "UPLOAD_PASSWORD", "CHUNK_SIZE_MB", `"fr" is not supported, available: de, en`} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s is not mentioned in: %v", name, err)
 		}
 	}
 	env = map[string]string{"IMMICH_API_KEY": "secret\nkey"}
-	if _, err = LoadConfig(func(name string) string { return env[name] }, testLanguages); strings.Contains(err.Error(), "secret") {
+	if _, err = app.LoadConfig(func(name string) string { return env[name] }, testLanguages); strings.Contains(err.Error(), "secret") {
 		t.Error("the API key must not be printed")
 	}
 }
@@ -169,7 +195,7 @@ func TestLanguageDefaultsToEnglish(t *testing.T) {
 	env := map[string]string{
 		"IMMICH_URL": "http://immich", "IMMICH_API_KEY": "key", "IMMICH_ALBUM_ID": testAlbum, "UPLOAD_PASSWORD": testPassword,
 	}
-	config, err := LoadConfig(func(name string) string { return env[name] }, testLanguages)
+	config, err := app.LoadConfig(func(name string) string { return env[name] }, testLanguages)
 	if err != nil || config.Language != "en" {
 		t.Fatal(config.Language, err)
 	}
@@ -201,8 +227,8 @@ func TestCookieFromAVisitWithoutHTTPSIsReplaced(t *testing.T) {
 	a.equal(result.status, 200)
 	cookies := result.header.Values("Set-Cookie")
 	a.equal(len(cookies), 2)
-	a.equal(strings.HasPrefix(cookies[0], cookieName+"=;"), true)
-	a.equal(strings.HasPrefix(cookies[1], secureCookieName+"="), true)
+	a.equal(strings.HasPrefix(cookies[0], "immichupload_device=;"), true)
+	a.equal(strings.HasPrefix(cookies[1], "__Host-immichupload_device="), true)
 }
 
 func TestEverythingNeedsAValidDevice(t *testing.T) {
@@ -223,12 +249,9 @@ func TestRevokingAndSigningOut(t *testing.T) {
 	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
 
 	a.cookie = a.signIn()
-	other, err := openStore(a.dir) // like the command line does
-	a.must(err)
-	defer other.close()
-	count, err := other.revokeAll()
-	a.must(err)
-	a.equal(count, 1)
+	var out strings.Builder
+	a.must(app.RunCommand(func(name string) string { return a.env[name] }, []string{"revoke-all"}, &out))
+	a.equal(out.String(), "1 device(s) signed out.\n")
 	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
 }
 
@@ -237,22 +260,20 @@ func TestNewPasswordSignsEveryoneOut(t *testing.T) {
 	a.equal(a.upload([]byte("photo"), "a.jpg").status, 200)
 	total := func(cookie string) any { return a.call("GET", "/api/photos", nil, "Cookie", cookie).body["total"] }
 	other := a.signIn()
-	use := func(password string) int64 {
-		count, err := a.server.store.usePassword(password)
-		a.must(err)
-		return count
-	}
-	a.equal(use(testPassword), 0)
+	a.restart(testPassword)
 	a.equal(total(a.cookie), 1)
+	a.equal(total(other), 0)
 
-	a.equal(use("something new"), 2)
-	a.equal(a.call("GET", "/api/photos", nil).status, 401)
+	a.restart("something new")
+	for _, cookie := range []string{a.cookie, other} {
+		a.equal(a.call("GET", "/api/photos", nil, "Cookie", cookie).status, 401)
+	}
 	a.equal(a.call("GET", "/api/session", nil).body, map[string]any{"signedIn": false, "passwordChanged": true, "name": "Oma"})
 	a.equal(a.call("GET", "/api/session", nil, "Cookie", "").body, map[string]any{"signedIn": false})
-	a.equal(use("something new"), 0)
+	a.equal(a.login(testPassword, "10.0.0.2").status, 401)
 
 	signIn := func(name, cookie string) string {
-		result := a.call("POST", "/api/login", map[string]string{"name": name, "password": testPassword}, "Cookie", cookie)
+		result := a.call("POST", "/api/login", map[string]string{"name": name, "password": a.env["UPLOAD_PASSWORD"]}, "Cookie", cookie)
 		a.equal(result.status, 200)
 		return strings.Split(result.header.Get("Set-Cookie"), ";")[0]
 	}
@@ -262,8 +283,11 @@ func TestNewPasswordSignsEveryoneOut(t *testing.T) {
 	again := signIn("Oma", a.cookie)
 	a.equal(total(again), 1)
 	a.equal(total(signIn("Oma", a.cookie)), 0)
+	a.restart("something new")
+	a.equal(total(again), 1)
 
-	a.equal(use("yet another one"), 4)
+	a.restart("yet another one")
+	a.equal(a.call("GET", "/api/photos", nil, "Cookie", again).status, 401)
 	a.equal(total(signIn("Opa", again)), 0)
 	a.equal(total(signIn("Oma", again)), 0)
 }
@@ -293,13 +317,13 @@ func TestSilentConnectionsAreClosed(t *testing.T) {
 			go func() {
 				// A single byte now and then must not help.
 				for range 40 {
-					time.Sleep(silenceTimeout / 4)
+					time.Sleep(app.SilenceTimeout / 4)
 					if _, err := connection.Write([]byte("x")); err != nil {
 						return
 					}
 				}
 			}()
-			connection.SetReadDeadline(time.Now().Add(3 * silenceTimeout))
+			connection.SetReadDeadline(time.Now().Add(3 * app.SilenceTimeout))
 			if _, err := io.Copy(io.Discard, connection); err != nil && strings.Contains(err.Error(), "timeout") {
 				t.Fatal("still open")
 			}
@@ -309,19 +333,32 @@ func TestSilentConnectionsAreClosed(t *testing.T) {
 
 func TestBusyUploadsAreLimited(t *testing.T) {
 	a := start(t)
-	d, err := a.server.store.findDevice(strings.SplitN(a.cookie, "=", 2)[1])
-	a.must(err)
 	for range maxOpenPerDevice {
-		a.create("a.jpg", 10)
+		connection, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
+		a.must(err)
+		defer connection.Close()
+		fmt.Fprintf(connection, "PUT %s?offset=0 HTTP/1.1\r\nHost: x\r\nCookie: %s\r\nContent-Length: 10\r\n\r\nhalf", a.create("a.jpg", 10), a.cookie)
+		a.waitForHalf()
 	}
-	a.server.uploads.mutex.Lock()
-	for _, open := range a.server.uploads.open {
-		open.receiving = true
+	a.equal(a.call("POST", "/api/uploads", map[string]any{"name": "b.jpg", "size": 10}).body["error"], "busy")
+	a.equal(a.incoming(), maxOpenPerDevice)
+}
+
+// waitForHalf waits until the first bytes of every open upload have arrived.
+func (a *testApp) waitForHalf() {
+	a.Helper()
+	files, err := filepath.Glob(filepath.Join(a.dir, "incoming", "*"))
+	a.must(err)
+	for _, file := range files {
+		for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+			if info, err := os.Stat(file); err == nil && info.Size() > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				a.Fatal("nothing arrived")
+			}
+		}
 	}
-	a.server.uploads.mutex.Unlock()
-	_, err = a.server.uploads.create(d, "b.jpg", 10, 0)
-	a.equal(err, "busy")
-	a.equal(a.server.uploads.arriving, 0)
 }
 
 func TestWrongPasswordsAreBlockedPerClient(t *testing.T) {
@@ -336,33 +373,41 @@ func TestWrongPasswordsAreBlockedPerClient(t *testing.T) {
 }
 
 func TestLimiterCountsIPv6NetworksAndCapsTheTotal(t *testing.T) {
-	limiter, now := newLoginLimiter(), time.Now()
+	limiter, now := app.NewLoginLimiter(), time.Now()
 	for i := range 10 {
-		if limiter.attempt(fmt.Sprintf("2001:db8:0:1::%x", i+1), now) != 0 {
+		if limiter.Attempt(fmt.Sprintf("2001:db8:0:1::%x", i+1), now) != 0 {
 			t.Fatal("blocked too early")
 		}
 	}
-	if limiter.attempt("2001:db8:0:1:ffff::1", now) == 0 {
+	if limiter.Attempt("2001:db8:0:1:ffff::1", now) == 0 {
 		t.Fatal("the same /64 has to be blocked")
 	}
 	for i := range 190 {
-		if limiter.attempt(fmt.Sprintf("10.0.%d.1", i), now) != 0 {
+		if limiter.Attempt(fmt.Sprintf("10.0.%d.1", i), now) != 0 {
 			t.Fatal("blocked too early")
 		}
 	}
 	for i := range 1000 {
-		if limiter.attempt(fmt.Sprintf("2001:db8:1:%x::1", i), now) == 0 {
+		if limiter.Attempt(fmt.Sprintf("2001:db8:1:%x::1", i), now) == 0 {
 			t.Fatal("the total has to be capped")
 		}
 	}
-	if clientKey("192.0.2.7:1234") != "192.0.2.7" || clientKey("[2001:db8::1]:1234") != clientKey("2001:db8::2") {
-		t.Fatal("the port must not matter")
-	}
-	if len(limiter.clients) > 200 {
+	if limiter.Len() > 200 {
 		t.Fatal("blocked attempts must not use memory")
 	}
-	if limiter.attempt("192.0.2.1", now.Add(limiterWindow)) != 0 {
+	if limiter.Attempt("192.0.2.1", now.Add(15*time.Minute)) != 0 {
 		t.Fatal("the block has to end")
+	}
+}
+
+func TestLimiterIgnoresPorts(t *testing.T) {
+	limiter, now := app.NewLoginLimiter(), time.Now()
+	for i := range 10 {
+		limiter.Attempt(fmt.Sprintf("192.0.2.7:%d", 1000+i), now)
+		limiter.Attempt(fmt.Sprintf("[2001:db8::1]:%d", 1000+i), now)
+	}
+	if limiter.Attempt("192.0.2.7", now) == 0 || limiter.Attempt("2001:db8::2", now) == 0 {
+		t.Fatal("the port must not matter")
 	}
 }
 
@@ -460,22 +505,18 @@ func TestLeftoversAreRemoved(t *testing.T) {
 	a.equal(a.incoming(), maxOpenPerDevice)
 
 	a.call("POST", "/api/logout", nil)
-	a.server.uploads.mutex.Lock()
-	for _, upload := range a.server.uploads.open {
-		upload.usedAt = time.Now().Add(-2 * time.Minute)
-	}
-	a.server.uploads.mutex.Unlock()
-	a.must(a.server.cleanUp())
+	a.must(a.server.CleanUp(time.Now()))
+	a.equal(a.incoming(), maxOpenPerDevice)
+	a.must(a.server.CleanUp(time.Now().Add(2 * time.Minute)))
 	a.equal(a.incoming(), 0)
 }
 
 func TestUnusedDevicesExpire(t *testing.T) {
 	a := start(t)
-	a.must(a.server.cleanUp())
+	day := 24 * time.Hour
+	a.must(a.server.CleanUp(time.Now().Add(399 * day)))
 	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], true)
-	_, err := a.server.store.db.Exec("UPDATE devices SET last_seen_at = '2020-01-01T00:00:00.000Z'")
-	a.must(err)
-	a.must(a.server.cleanUp())
+	a.must(a.server.CleanUp(time.Now().Add(401 * day)))
 	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
 }
 
@@ -536,20 +577,16 @@ func TestAPIKeyDoesNotFollowRedirectsElsewhere(t *testing.T) {
 	defer elsewhere.Close()
 	redirect := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusFound))
 	defer redirect.Close()
-	_, err := newImmich(Config{ImmichURL: redirect.URL, ImmichAPIKey: "key"}).getInfo()
-	if err == nil || leaked {
-		t.Fatal("err", err, "leaked", leaked)
-	}
+	a := start(t, "IMMICH_URL", redirect.URL)
+	a.equal(a.call("POST", "/api/uploads", map[string]any{"name": "a.jpg", "size": 1}).status, 502)
+	a.equal(leaked, false)
 }
 
 func TestEarlierUploadsComeInPages(t *testing.T) {
 	a := start(t)
-	devices, err := a.server.store.listDevices()
-	a.must(err)
 	var ids []string
 	for range 70 {
-		ids = append(ids, newUUID())
-		a.must(a.server.store.logUpload(&devices[0], "a.jpg", ids[len(ids)-1], "created"))
+		ids = append(ids, a.upload(randomBytes(10), "a.jpg").body["id"].(string))
 	}
 	first := a.call("GET", "/api/photos", nil).body
 	second := a.call("GET", fmt.Sprintf("/api/photos?before=%.0f", first["next"]), nil).body
@@ -590,7 +627,7 @@ func TestPages(t *testing.T) {
 	a.equal(a.call("GET", "/", nil, "If-None-Match", page.header.Get("Etag")).status, 304)
 	a.equal(a.call("GET", "/manifest.webmanifest", nil).body["name"], "Fotos <Familie>")
 	a.equal(a.call("GET", "/assets/a-123.js", nil).header.Get("Cache-Control"), "public, max-age=31536000, immutable")
-	for _, route := range []string{"/..%2fgo.mod", "/%2e%2e/main.go", "/index.html", "/.gitkeep", "/assets/", "/api/nothing"} {
+	for _, route := range []string{"/..%2fgo.mod", "/%2e%2e/embed.go", "/index.html", "/.gitkeep", "/assets/", "/api/nothing"} {
 		a.equal(a.call("GET", route, nil).status, 404)
 	}
 	a.equal(a.call("POST", "/", nil).status, 405)

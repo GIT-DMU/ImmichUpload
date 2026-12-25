@@ -154,7 +154,7 @@ func (s *store) usePassword(password string) (signedOut int64, err error) {
 }
 
 // Lower in the tests
-var hashRounds = 600_000
+const hashRounds = 600_000
 
 // slowHash makes guessing the password expensive for someone who got hold of the database.
 func slowHash(password string, salt []byte) ([]byte, error) {

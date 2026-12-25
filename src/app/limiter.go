@@ -18,19 +18,19 @@ type attempts struct {
 	resetAt time.Time
 }
 
-// loginLimiter counts failed sign-ins per client and overall.
-type loginLimiter struct {
+// LoginLimiter counts failed sign-ins per client and overall.
+type LoginLimiter struct {
 	mutex   sync.Mutex
 	clients map[string]*attempts
 	total   attempts
 }
 
-func newLoginLimiter() *loginLimiter {
-	return &loginLimiter{clients: map[string]*attempts{}}
+func NewLoginLimiter() *LoginLimiter {
+	return &LoginLimiter{clients: map[string]*attempts{}}
 }
 
-// attempt counts one sign-in. The result is how long to wait, or 0 if it may go ahead.
-func (l *loginLimiter) attempt(ip string, now time.Time) time.Duration {
+// Attempt counts one sign-in. The result is how long to wait, or 0 if it may go ahead.
+func (l *LoginLimiter) Attempt(ip string, now time.Time) time.Duration {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	if !now.Before(l.total.resetAt) {
@@ -61,8 +61,15 @@ func (l *loginLimiter) attempt(ip string, now time.Time) time.Duration {
 	return 0
 }
 
+// Len returns how many clients are being watched.
+func (l *LoginLimiter) Len() int {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	return len(l.clients)
+}
+
 // succeeded takes back the last attempt: a correct password is not a failed one.
-func (l *loginLimiter) succeeded(ip string) {
+func (l *LoginLimiter) succeeded(ip string) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	delete(l.clients, clientKey(ip))

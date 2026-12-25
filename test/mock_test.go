@@ -1,7 +1,8 @@
-package app
+package test
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -123,6 +124,17 @@ func (m *mockImmich) last() mockUpload {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 	return m.uploads[len(m.uploads)-1]
+}
+
+func newUUID() string {
+	id := hex.EncodeToString(randomBytes(16))
+	return id[:8] + "-" + id[8:12] + "-4" + id[13:16] + "-8" + id[17:20] + "-" + id[20:]
+}
+
+func randomBytes(count int) []byte {
+	data := make([]byte, count)
+	rand.Read(data)
+	return data
 }
 
 func checksum(data []byte) string {

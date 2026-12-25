@@ -67,7 +67,7 @@ func loadStaticFiles(files fs.FS, title, language string) (staticFiles, error) {
 		return nil, err
 	}
 	if _, found := result["/"]; !found {
-		return nil, errors.New("the user interface is missing, run \"npm run build\" in web/ before \"go build\"")
+		return nil, errors.New("the user interface is missing, run \"npm run build\" in src/web before \"go build\"")
 	}
 	manifest, err := json.Marshal(webManifest(title, language))
 	if err != nil {
@@ -98,7 +98,7 @@ func (files staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Content-Length", strconv.Itoa(len(file.content)))
 	if r.Method == http.MethodGet {
 		controller := http.NewResponseController(w)
-		controller.SetWriteDeadline(time.Now().Add(silenceTimeout))
+		controller.SetWriteDeadline(time.Now().Add(SilenceTimeout))
 		w.Write(file.content)
 		controller.Flush()
 		controller.SetWriteDeadline(time.Time{}) // the connection may be used again

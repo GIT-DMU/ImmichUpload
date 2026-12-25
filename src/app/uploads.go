@@ -331,13 +331,13 @@ func (u *uploads) remove(target *upload) {
 }
 
 // cleanUp removes abandoned uploads and those of devices that are no longer signed in.
-func (u *uploads) cleanUp(signedIn map[string]bool) {
+func (u *uploads) cleanUp(signedIn map[string]bool, now time.Time) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	for _, candidate := range u.open {
-		expired := time.Since(candidate.usedAt) > uploadExpires
+		expired := now.Sub(candidate.usedAt) > uploadExpires
 		// The device may have signed in after the list was made, so give it a moment.
-		gone := !signedIn[candidate.device.ID] && time.Since(candidate.usedAt) > time.Minute
+		gone := !signedIn[candidate.device.ID] && now.Sub(candidate.usedAt) > time.Minute
 		if (expired || gone) && !candidate.busy() {
 			u.remove(candidate)
 		}

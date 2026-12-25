@@ -1,6 +1,6 @@
-web/node_modules/
-web/dist/*
-!web/dist/.gitkeep
+src/web/node_modules/
+src/web/dist/*
+!src/web/dist/.gitkeep
 /immichupload
 *.exe
 data/

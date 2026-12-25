@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"text/tabwriter"
 )
@@ -12,8 +11,8 @@ import (
 const usage = "Commands: devices | uploads [count] | revoke <device id> | revoke-all"
 
 // RunCommand manages devices from the command line, also while the server is running.
-func RunCommand(args []string, out io.Writer) error {
-	store, err := openStore(dataDir(os.Getenv))
+func RunCommand(getenv func(string) string, args []string, out io.Writer) error {
+	store, err := openStore(dataDir(getenv))
 	if err != nil {
 		return err
 	}

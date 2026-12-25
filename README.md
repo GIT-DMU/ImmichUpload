@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="web/public/icons/icon.svg" alt="" width="140">
+  <img src="src/web/public/icons/icon.svg" alt="" width="140">
   <h1>ImmichUpload</h1>
   <p>Let your family add photos to an <a href="https://immich.app">Immich</a> album without showing them everyone else's.</p>
 </div>
@@ -66,8 +66,8 @@ Changing `UPLOAD_PASSWORD` signs out all devices. Whoever signs in again with th
 
 You need Go and Node.js. Build the interface with `npm ci && npm run build` in `web`, then the server with `go build`. `go test ./...` runs the tests.
 
-To add a language, copy [`web/locales/en.json`](web/locales/en.json) and translate it.
+To add a language, copy [`src/web/locales/en.json`](src/web/locales/en.json) and translate it.
 
 ## License
 
-[AGPL-3.0](LICENSE). Includes [Google Sans](web/public/fonts/OFL.txt) (OFL) and [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0). The icon is inspired by ImmichFrame. The licenses of all included libraries are served by the app at `/licenses.txt`.
+[AGPL-3.0](LICENSE). Includes [Google Sans](src/web/public/fonts/OFL.txt) (OFL) and [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0). The icon is inspired by ImmichFrame. The licenses of all included libraries are served by the app at `/licenses.txt`.

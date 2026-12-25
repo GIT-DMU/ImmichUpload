@@ -1,10 +1,13 @@
-package web
+package test
 
 import (
 	"encoding/json"
+	"os"
 	"regexp"
 	"slices"
 	"testing"
+
+	"github.com/GIT-DMU/ImmichUpload/src/web"
 )
 
 var placeholder = regexp.MustCompile(`\{\w+\}`)
@@ -12,7 +15,7 @@ var placeholder = regexp.MustCompile(`\{\w+\}`)
 // TestTranslationsAreComplete compares every language with English: same keys, same placeholders.
 func TestTranslationsAreComplete(t *testing.T) {
 	english := load(t, "en")
-	for _, language := range Languages() {
+	for _, language := range web.Languages() {
 		translation := load(t, language)
 		for key, text := range english {
 			if translation[key] == "" {
@@ -40,7 +43,7 @@ func placeholders(text string) []string {
 
 // load returns the texts of a language with keys like "errors.network".
 func load(t *testing.T, language string) map[string]string {
-	content, err := locales.ReadFile("locales/" + language + ".json")
+	content, err := os.ReadFile("../src/web/locales/" + language + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
