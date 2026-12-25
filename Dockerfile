@@ -14,8 +14,14 @@ COPY internal ./internal
 COPY web/embed.go ./web/
 COPY web/locales ./web/locales
 COPY --from=web /src/dist ./web/dist
+COPY licenses ./licenses
+COPY web/public/fonts/OFL.txt ./web/public/fonts/
+COPY --from=web /src/node_modules/vue/LICENSE ./web/node_modules/vue/
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /immichupload . \
+ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH
+# The app serves this file at /licenses.txt
+RUN sh licenses/collect.sh > web/dist/licenses.txt
+RUN go build -trimpath -ldflags="-s -w" -o /immichupload . \
   && mkdir /data
 
 FROM scratch

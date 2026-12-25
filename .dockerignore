@@ -3,6 +3,7 @@
 !go.sum
 !main.go
 !internal
+!licenses
 !web
 web/node_modules
 web/dist

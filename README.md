@@ -2,6 +2,7 @@
   <img src="web/public/icons/icon.svg" alt="" width="140">
   <h1>ImmichUpload</h1>
   <p>Let your family add photos to an <a href="https://immich.app">Immich</a> album without showing them everyone else's.</p>
+  <p><strong>This project is not affiliated with Immich.</strong></p>
 </div>
 
 <img src="docs/screenshots.png" alt="Sign-in, a finished upload and files from the share menu on a phone">
@@ -66,4 +67,4 @@ To add a language, copy [`web/locales/en.json`](web/locales/en.json) and transla
 
 ## License
 
-[AGPL-3.0](LICENSE). Not affiliated with Immich. Includes [Google Sans](web/public/fonts/OFL.txt) (OFL) and [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0). The icon is inspired by ImmichFrame.
+[AGPL-3.0](LICENSE). Includes [Google Sans](web/public/fonts/OFL.txt) (OFL) and [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0). The icon is inspired by ImmichFrame. The licenses of all included libraries are served by the app at `/licenses.txt`.
