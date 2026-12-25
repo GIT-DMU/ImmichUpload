@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import { sign } from './device';
 
 type Details = Record<string, string | number | undefined>;
@@ -19,6 +20,21 @@ export class ApiError extends Error {
   get temporary() {
     return [0, 408, 409, 429, 502, 503, 504].includes(this.status) || this.status >= 520;
   }
+}
+
+/** The version of the server, if this page is from before an update. */
+export const newVersion = ref<string>();
+
+function checkVersion(version: string | null) {
+  if (version && version !== document.documentElement.dataset.version) newVersion.value = version;
+}
+
+/** Gets the new version of the page, but only once, in case something keeps serving the old one. */
+export function update(): boolean {
+  if (!newVersion.value || sessionStorage.getItem('updated-to') === newVersion.value) return false;
+  sessionStorage.setItem('updated-to', newVersion.value);
+  location.reload();
+  return true;
 }
 
 interface Options {
@@ -117,6 +133,7 @@ export function send<T = unknown>(method: string, url: string, { json, body, onP
       alive();
     }
     xhr.onload = () => {
+      if (import.meta.env.PROD) checkVersion(xhr.getResponseHeader('x-app-version'));
       let data;
       try {
         data = JSON.parse(xhr.responseText);

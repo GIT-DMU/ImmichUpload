@@ -475,6 +475,9 @@ func TestSigningInNeedsAKey(t *testing.T) {
 	for _, key := range [][]byte{nil, []byte("x"), weakKey} {
 		a.equal(a.send("POST", "/api/login", map[string]any{"name": "Oma", "password": testPassword, "publicKey": key}).status, 400)
 	}
+	client := newUUID()
+	a.equal(a.send("POST", "/api/login", map[string]any{"name": "Oma", "password": testPassword}, "X-Forwarded-For", client).status, 400)
+	a.equal(len(logs.find("level=WARN", "invalid request", "POST /api/login", client)), 1)
 }
 
 func TestDevicesFromBeforeKeysSignInOnceMore(t *testing.T) {
@@ -860,6 +863,7 @@ func TestPages(t *testing.T) {
 		t.Fatal(page.header)
 	}
 	a.equal(a.call("GET", "/", nil, "If-None-Match", page.header.Get("Etag")).status, 304)
+	a.equal(len(a.call("GET", "/api/session", nil).header.Get("X-App-Version")), 16)
 	a.equal(a.call("GET", "/manifest.webmanifest", nil).body["name"], "Fotos <Familie>")
 	a.equal(a.call("GET", "/assets/a-123.js", nil).header.Get("Cache-Control"), "public, max-age=31536000, immutable")
 	for _, route := range []string{"/..%2fgo.mod", "/%2e%2e/embed.go", "/index.html", "/.gitkeep", "/assets/", "/api/nothing"} {

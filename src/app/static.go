@@ -33,8 +33,9 @@ type staticFile struct {
 // staticFiles holds the whole user interface in memory, so a request can never reach other files.
 type staticFiles map[string]staticFile
 
-func loadStaticFiles(files fs.FS, title, language string) (staticFiles, error) {
-	result := staticFiles{}
+// loadStaticFiles also returns the version of the user interface.
+func loadStaticFiles(files fs.FS, title, language string) (result staticFiles, version string, err error) {
+	result = staticFiles{}
 	add := func(route string, content []byte) {
 		sum := sha256.Sum256(content)
 		cacheControl := "no-cache"
@@ -47,7 +48,7 @@ func loadStaticFiles(files fs.FS, title, language string) (staticFiles, error) {
 		}
 		result[route] = staticFile{contentType, `"` + hex.EncodeToString(sum[:8]) + `"`, cacheControl, content}
 	}
-	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+	err = fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			return err
 		}
@@ -56,7 +57,10 @@ func loadStaticFiles(files fs.FS, title, language string) (staticFiles, error) {
 			return err
 		}
 		if name == "index.html" {
-			page := strings.NewReplacer("{{title}}", html.EscapeString(title), "{{language}}", language)
+			// The names of the scripts and styles in it contain hashes, so it changes with every one of them.
+			sum := sha256.Sum256(content)
+			version = hex.EncodeToString(sum[:8])
+			page := strings.NewReplacer("{{title}}", html.EscapeString(title), "{{language}}", language, "{{version}}", version)
 			add("/", []byte(page.Replace(string(content))))
 			return nil
 		}
@@ -64,17 +68,17 @@ func loadStaticFiles(files fs.FS, title, language string) (staticFiles, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if _, found := result["/"]; !found {
-		return nil, errors.New("the user interface is missing, run \"npm run build\" in src/web before \"go build\"")
+		return nil, "", errors.New("the user interface is missing, run \"npm run build\" in src/web before \"go build\"")
 	}
 	manifest, err := json.Marshal(webManifest(title, language))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	add("/manifest.webmanifest", manifest)
-	return result, nil
+	return result, version, nil
 }
 
 func (files staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {

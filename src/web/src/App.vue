@@ -4,9 +4,10 @@ import LoginForm from './components/LoginForm.vue';
 import PhotoViewer from './components/PhotoViewer.vue';
 import UploadPage from './components/UploadPage.vue';
 import { reloadPhotos, resetPhotos, viewer } from './photos';
+import { newVersion, update } from './api';
 import { loadSession, session } from './session';
 import { loadSharedFiles } from './shared';
-import { resume } from './uploads';
+import { resume, uploads } from './uploads';
 
 async function start() {
   if (!(await loadSession())) {
@@ -25,6 +26,11 @@ async function start() {
 watch(
   () => session.view,
   (view) => view === 'login' && resetPhotos(),
+);
+// Updates an open page as soon as nothing gets lost.
+watch(
+  () => newVersion.value && !viewer.id && uploads.every(({ state }) => state === 'created' || state === 'duplicate'),
+  (ready) => ready && update(),
 );
 onMounted(start);
 </script>

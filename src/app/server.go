@@ -54,6 +54,7 @@ var (
 // Server is the http.Handler for the page and its API.
 type Server struct {
 	config       Config
+	version      string
 	passwordHash [sha256.Size]byte
 	store        *store
 	immich       *immich
@@ -66,7 +67,7 @@ type Server struct {
 
 // New prepares the server. files is the built user interface.
 func New(config Config, files fs.FS) (*Server, error) {
-	static, err := loadStaticFiles(files, config.Title, config.Language)
+	static, version, err := loadStaticFiles(files, config.Title, config.Language)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +90,7 @@ func New(config Config, files fs.FS) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		config: config, passwordHash: sha256.Sum256([]byte(config.Password)),
+		config: config, version: version, passwordHash: sha256.Sum256([]byte(config.Password)),
 		store: store, immich: immich, uploads: uploads, limiter: NewLoginLimiter(), passes: passes{randomBytes(32)},
 		mux: http.NewServeMux(), stop: make(chan struct{}),
 	}
@@ -183,6 +184,7 @@ type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 // api sends the result of a handler as JSON. A nil result means that it has answered itself.
 func (s *Server) api(handle handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-App-Version", s.version) // pages that are still open notice an update by this
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameSite(r) {
 			slog.Warn("Refused a request from another website", "origin", r.Header.Get("Origin"), "host", r.Host)
 			writeError(w, fail(http.StatusForbidden, "foreign_site"))
@@ -190,6 +192,10 @@ func (s *Server) api(handle handler) http.Handler {
 		}
 		result, err := handle(w, r)
 		if err != nil {
+			var known *apiError
+			if errors.As(err, &known) && known.code == "invalid_request" {
+				slog.Warn("Refused an invalid request, the page may be outdated", "request", r.Method+" "+r.URL.Path, "client", s.clientIP(r))
+			}
 			writeError(w, logged(err, "request", r.Method+" "+r.URL.Path))
 		} else if result != nil {
 			writeJSON(w, http.StatusOK, result)

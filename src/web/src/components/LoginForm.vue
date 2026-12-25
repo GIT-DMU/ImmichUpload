@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { ApiError, send } from '../api';
+import { ApiError, send, update } from '../api';
 import { canHaveKey, createKey } from '../device';
 import { errorText, t } from '../i18n';
 import { session } from '../session';
@@ -30,6 +30,8 @@ async function signIn() {
     await send('POST', '/api/login', { json: { name: name.value, password: password.value, publicKey } });
     emit('signedIn');
   } catch (failure) {
+    // An outdated page may no longer be able to sign in.
+    if (failure instanceof ApiError && failure.code === 'invalid_request' && update()) return;
     error.value = failure instanceof ApiError ? errorText(failure.code, failure.details) : errorText(undefined);
   } finally {
     busy.value = false;
