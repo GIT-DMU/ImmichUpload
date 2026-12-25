@@ -19,7 +19,7 @@ interface Page {
 }
 
 const loaded = shallowRef<Photo[]>([]);
-export const total = ref(0);
+const total = ref(0);
 /** The photo shown full screen */
 export const viewer = reactive({ id: undefined as string | undefined });
 
@@ -30,6 +30,11 @@ const queued = computed(() =>
 export const earlier = computed(() => {
   const ids = new Set(queued.value.map((photo) => photo.id));
   return loaded.value.filter((photo) => !ids.has(photo.id));
+});
+/** How many photos this device has uploaded, including those since the last answer of the server. */
+export const photoCount = computed(() => {
+  const known = new Set(loaded.value.map((photo) => photo.id));
+  return total.value + uploads.filter(({ state, photo }) => state === 'created' && photo && !known.has(photo.id)).length;
 });
 /** Everything to browse through in the viewer. */
 export const allPhotos = computed(() => [...queued.value, ...earlier.value]);
@@ -42,6 +47,7 @@ export function resetPhotos() {
   generation++;
   loading = undefined;
   next = undefined;
+  total.value = 0;
   loaded.value = [];
   viewer.id = undefined;
 }

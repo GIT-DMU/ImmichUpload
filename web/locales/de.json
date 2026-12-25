@@ -31,8 +31,7 @@
     "other": "{count} Dateien haben nicht geklappt."
   },
   "retry": "Nochmal versuchen",
-  "retryAll": "Nochmal versuchen",
-  "clear": "Liste leeren",
+  "clear": "Ausblenden",
   "yourUploads": "Deine Uploads",
   "photoCount": {
     "one": "1 Datei von diesem Gerät",

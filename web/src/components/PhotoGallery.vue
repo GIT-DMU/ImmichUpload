@@ -2,16 +2,20 @@
 import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { dayLabel } from '../dates';
 import { t } from '../i18n';
-import { earlier, loadMore, total, type Photo } from '../photos';
+import { earlier, loadMore, photoCount, type Photo } from '../photos';
+import { uploads, type Upload } from '../uploads';
 import PhotoTile from './PhotoTile.vue';
+import UploadTile from './UploadTile.vue';
 
 const days = computed(() => {
-  const groups: { label: string; photos: Photo[] }[] = [];
+  const groups: { label: string; uploads: Upload[]; photos: Photo[] }[] = [];
+  // Files show up right away, in the place where they belong once they are uploaded.
+  if (uploads.length > 0) groups.push({ label: dayLabel(new Date().toISOString()), uploads, photos: [] });
   for (const photo of earlier.value) {
     const label = dayLabel(photo.uploadedAt);
     const last = groups.at(-1);
     if (last?.label === label) last.photos.push(photo);
-    else groups.push({ label, photos: [photo] });
+    else groups.push({ label, uploads: [], photos: [photo] });
   }
   return groups;
 });
@@ -29,12 +33,13 @@ onBeforeUnmount(() => observer.disconnect());
     <div class="summary">
       <div>
         <h2>{{ t('yourUploads') }}</h2>
-        <p id="gallery-count">{{ t('photoCount', { count: total }) }}</p>
+        <p v-if="photoCount > 0" id="gallery-count">{{ t('photoCount', { count: photoCount }) }}</p>
       </div>
     </div>
     <template v-for="day in days" :key="day.label">
       <h3 class="day">{{ day.label }}</h3>
       <ul class="grid">
+        <UploadTile v-for="item in day.uploads" :key="item.key" :item="item" />
         <PhotoTile v-for="photo in day.photos" :key="photo.id" :photo="photo" />
       </ul>
     </template>

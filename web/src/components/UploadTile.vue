@@ -6,12 +6,15 @@ import { session } from '../session';
 import { drawThumbnail } from '../thumbnails';
 import { canRetry, retry, type Upload } from '../uploads';
 import AppIcon from './AppIcon.vue';
+import ProgressRing from './ProgressRing.vue';
+import ServerThumbnail from './ServerThumbnail.vue';
 
 const { item } = defineProps<{ item: Upload }>();
 const canvas = useTemplateRef('canvas');
 const drawn = ref(false);
 const isImage = item.file.type.startsWith('image/');
 const isVideo = item.file.type.startsWith('video/');
+const inProgress = computed(() => item.state === 'waiting' || item.state === 'active');
 const problem = computed(() => errorText(item.error));
 
 onMounted(async () => {
@@ -20,12 +23,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <li class="tile" :data-state="item.state" :title="item.file.name">
+  <li class="tile" :class="{ video: item.photo?.video }" :data-state="item.state" :title="item.file.name">
     <canvas v-show="drawn" ref="canvas"></canvas>
+    <!-- For videos and formats that the browser cannot draw itself -->
+    <ServerThumbnail v-if="!drawn && item.photo && session.current.canView" :id="item.photo.id" />
     <AppIcon v-if="!drawn && item.state !== 'failed'" :name="isVideo ? 'video' : 'image'" />
-    <div v-if="item.state === 'active'" class="bar">
-      <div :style="{ width: `${(item.sent / item.file.size) * 100}%` }"></div>
-    </div>
+    <ProgressRing v-if="inProgress" :percent="(item.sent / item.file.size) * 100" />
     <span class="badge"><AppIcon name="check" /></span>
     <button
       v-if="item.photo && session.current.canView"

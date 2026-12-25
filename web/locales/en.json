@@ -31,8 +31,7 @@
     "other": "{count} files failed."
   },
   "retry": "Try again",
-  "retryAll": "Try again",
-  "clear": "Clear list",
+  "clear": "Hide",
   "yourUploads": "Your uploads",
   "photoCount": {
     "one": "1 file from this device",

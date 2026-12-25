@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { t } from '../i18n';
 import { reloadPhotos } from '../photos';
 import { canRetry, retry, uploading, uploads, type Upload } from '../uploads';
-import UploadTile from './UploadTile.vue';
 
 const online = ref(navigator.onLine);
 const count = (state: Upload['state']) => uploads.filter((item) => item.state === state).length;
@@ -80,8 +79,5 @@ onBeforeUnmount(() => listeners.abort());
       </button>
     </div>
     <div v-if="uploading" class="bar"><div :style="{ width: `${progress}%` }"></div></div>
-    <ul id="grid" class="grid">
-      <UploadTile v-for="item in uploads" :key="item.key" :item="item" />
-    </ul>
   </section>
 </template>

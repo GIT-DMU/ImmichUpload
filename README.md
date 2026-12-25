@@ -8,7 +8,7 @@
 > **Unofficial community project.** Not affiliated with or endorsed by Immich or FUTO.
 > Immich is a trademark of FUTO.
 
-<img src="docs/screenshots.png" alt="Sign-in, a finished upload and files from the share menu on a phone">
+<img src="docs/screenshots.png" alt="On a phone: signing in, photos being uploaded and earlier uploads by day">
 
 ## Why?
 

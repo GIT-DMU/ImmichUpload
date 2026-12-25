@@ -395,19 +395,50 @@ main {
   height: 100%;
   object-fit: cover;
 }
-.tile .bar {
+.tile > .ring {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
-  background: rgb(0 0 0 / 45%);
+  inset: 0;
+  width: 52px;
+  height: 52px;
+  margin: auto;
+  opacity: 1;
+  transform: rotate(-90deg);
 }
-.tile .bar div {
-  background: #fff;
+.ring circle {
+  fill: none;
+  stroke: rgb(255 255 255 / 35%);
+  stroke-width: 4;
+}
+.ring .track {
+  fill: rgb(0 0 0 / 50%);
+}
+.ring .value {
+  stroke: #fff;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.25s;
+}
+.ring.turning {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
 }
 .tile[data-state='waiting'] canvas,
 .tile[data-state='active'] canvas {
-  opacity: 0.55;
+  opacity: 0.7;
+}
+/* The kind of file, inside the ring */
+.tile[data-state='waiting'] > svg:not(.ring),
+.tile[data-state='active'] > svg:not(.ring) {
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  color: #fff;
 }
 .tile .badge {
   position: absolute;
@@ -597,5 +628,8 @@ body:has(#viewer[open]) {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+  .ring.turning {
+    animation-duration: 4s;
   }
 }
