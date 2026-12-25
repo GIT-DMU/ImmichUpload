@@ -1,6 +1,8 @@
 {
   "yourName": "Your name",
   "password": "Password",
+  "newPassword": "New password",
+  "passwordChanged": "The password has changed. Please enter the new one to confirm that you should still have access.",
   "showPassword": "Show password",
   "signIn": "Sign in",
   "signInOnce": "You only need to sign in once on this device.",

@@ -1,6 +1,8 @@
 {
   "yourName": "Dein Name",
   "password": "Passwort",
+  "newPassword": "Neues Passwort",
+  "passwordChanged": "Das Passwort wurde geändert. Bitte gib das neue ein, um zu bestätigen, dass du weiterhin Zugriff haben sollst.",
   "showPassword": "Passwort anzeigen",
   "signIn": "Anmelden",
   "signInOnce": "Du musst dich auf diesem Gerät nur einmal anmelden.",

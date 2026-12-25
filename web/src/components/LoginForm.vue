@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { ApiError, request } from '../api';
 import { errorText, t } from '../i18n';
+import { session } from '../session';
 import AppIcon from './AppIcon.vue';
 
 const emit = defineEmits<{ signedIn: [] }>();
@@ -11,6 +12,12 @@ const password = ref('');
 const visible = ref(false);
 const busy = ref(false);
 const error = ref('');
+
+watch(
+  () => session.current.name,
+  (known) => (name.value ||= known ?? ''),
+  { immediate: true },
+);
 
 async function signIn() {
   busy.value = true;
@@ -32,9 +39,10 @@ async function signIn() {
       <img class="auth-logo" src="/icons/icon.svg" alt="" />
       <h1>{{ title }}</h1>
       <p v-if="error" id="login-error" class="alert" role="alert">{{ error }}</p>
+      <p v-if="session.current.passwordChanged" id="password-changed" class="notice">{{ t('passwordChanged') }}</p>
       <label for="name">{{ t('yourName') }}</label>
       <input id="name" v-model="name" name="name" autocomplete="given-name" maxlength="40" required />
-      <label for="password">{{ t('password') }}</label>
+      <label for="password">{{ t(session.current.passwordChanged ? 'newPassword' : 'password') }}</label>
       <div class="password">
         <input
           id="password"

@@ -1,8 +1,10 @@
 package app
 
 import (
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -33,7 +35,16 @@ const schema = `
 		status TEXT NOT NULL,
 		created_at TEXT NOT NULL
 	);
-	CREATE INDEX IF NOT EXISTS uploads_by_device ON uploads (device_id, asset_id);`
+	CREATE INDEX IF NOT EXISTS uploads_by_device ON uploads (device_id, asset_id);
+	-- Signed out by a new password. They get their uploads back when they sign in again.
+	CREATE TABLE IF NOT EXISTS locked_devices (
+		token_hash TEXT PRIMARY KEY,
+		id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		last_seen_at TEXT NOT NULL
+	);
+	-- A single row, to notice that the password has changed
+	CREATE TABLE IF NOT EXISTS password (salt BLOB NOT NULL, hash BLOB NOT NULL);`
 
 // store keeps the signed-in devices and the upload log. Of device tokens it only knows the hash.
 type store struct {
@@ -99,6 +110,83 @@ func (s *store) createDevice(name string) (token string, err error) {
 	return token, err
 }
 
+// usePassword signs out all devices if the password is not the one from the last start. The result
+// is their number.
+func (s *store) usePassword(password string) (signedOut int64, err error) {
+	var salt, known []byte
+	err = s.db.QueryRow("SELECT salt, hash FROM password").Scan(&salt, &known)
+	first := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !first {
+		return 0, err
+	}
+	if !first {
+		hash, err := slowHash(password, salt)
+		if err != nil || subtle.ConstantTimeCompare(hash, known) == 1 {
+			return 0, err
+		}
+	}
+	salt = randomBytes(16)
+	hash, err := slowHash(password, salt)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if !first {
+		if _, err := tx.Exec(`INSERT INTO locked_devices (token_hash, id, name, last_seen_at)
+			SELECT token_hash, id, name, last_seen_at FROM devices`); err != nil {
+			return 0, err
+		}
+		if signedOut, err = affected(tx.Exec("DELETE FROM devices")); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM password"); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec("INSERT INTO password (salt, hash) VALUES (?, ?)", salt, hash); err != nil {
+		return 0, err
+	}
+	return signedOut, tx.Commit()
+}
+
+// Lower in the tests
+var hashRounds = 600_000
+
+// slowHash makes guessing the password expensive for someone who got hold of the database.
+func slowHash(password string, salt []byte) ([]byte, error) {
+	return pbkdf2.Key(sha256.New, password, salt, hashRounds, sha256.Size)
+}
+
+// lockedName returns the name of a device that a new password signed out, or "" for any other.
+func (s *store) lockedName(token string) (name string, err error) {
+	err = s.db.QueryRow("SELECT name FROM locked_devices WHERE token_hash = ?", hashToken(token)).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}
+
+// takeOver gives the uploads of a device that a new password signed out to the device that replaces
+// it. The old token proves that it is the same browser, the name that it is the same person.
+func (s *store) takeOver(oldToken, newToken, name string) error {
+	var oldID string
+	err := s.db.QueryRow("DELETE FROM locked_devices WHERE token_hash = ? RETURNING CASE WHEN name = ? THEN id ELSE '' END",
+		hashToken(oldToken), name).Scan(&oldID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && oldID == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec("UPDATE uploads SET device_id = (SELECT id FROM devices WHERE token_hash = ?) WHERE device_id = ?",
+		hashToken(newToken), oldID)
+	return err
+}
+
 // findDevice returns nil if the token is not valid (any more).
 func (s *store) findDevice(token string) (*device, error) {
 	var d device
@@ -126,12 +214,19 @@ func (s *store) revoke(id string) (int64, error) {
 }
 
 func (s *store) revokeAll() (int64, error) {
+	if _, err := s.db.Exec("DELETE FROM locked_devices"); err != nil {
+		return 0, err
+	}
 	return affected(s.db.Exec("DELETE FROM devices"))
 }
 
 // removeUnused signs out devices that have not been here since a point in time.
 func (s *store) removeUnused(since time.Time) error {
-	_, err := s.db.Exec("DELETE FROM devices WHERE last_seen_at < ?", since.UTC().Format(timeFormat))
+	limit := since.UTC().Format(timeFormat)
+	if _, err := s.db.Exec("DELETE FROM locked_devices WHERE last_seen_at < ?", limit); err != nil {
+		return err
+	}
+	_, err := s.db.Exec("DELETE FROM devices WHERE last_seen_at < ?", limit)
 	return err
 }
 

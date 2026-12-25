@@ -72,6 +72,14 @@ func New(config Config, files fs.FS) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	signedOut, err := store.usePassword(config.Password)
+	if err != nil {
+		store.close()
+		return nil, err
+	}
+	if signedOut > 0 {
+		log.Printf("The password has changed, %d device(s) have to sign in again.", signedOut)
+	}
 	immich := newImmich(config)
 	uploads, err := newUploads(config, immich, store)
 	if err != nil {
@@ -317,7 +325,11 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	if d == nil {
-		return map[string]any{"signedIn": false}, nil
+		name, err := s.store.lockedName(token)
+		if err != nil || name == "" {
+			return map[string]any{"signedIn": false}, err
+		}
+		return map[string]any{"signedIn": false, "passwordChanged": true, "name": name}, nil
 	}
 	if err := s.store.touchDevice(d.ID); err != nil {
 		return nil, err
@@ -364,7 +376,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	s.limiter.succeeded(ip)
 
-	previous, _, err := s.currentDevice(r)
+	previous, oldToken, err := s.currentDevice(r)
 	if err != nil {
 		return nil, err
 	}
@@ -376,6 +388,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	token, err := s.store.createDevice(string(name))
 	if err != nil {
 		return nil, err
+	}
+	if oldToken != "" && previous == nil {
+		if err := s.store.takeOver(oldToken, token, string(name)); err != nil {
+			return nil, err
+		}
 	}
 	s.setCookie(w, r, token, cookieAge)
 	return struct{}{}, nil

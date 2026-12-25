@@ -3,6 +3,8 @@ import { request } from './api';
 
 interface Session {
   signedIn?: boolean;
+  /** Signed out because of a new password. The name is still known. */
+  passwordChanged?: boolean;
   name?: string;
   albumName?: string;
   problem?: string;
@@ -28,6 +30,8 @@ export async function loadSession(): Promise<boolean> {
   return true;
 }
 
-export function signedOut() {
+export async function signedOut() {
   session.view = 'login';
+  // The sign-in page tells why.
+  session.current = await request<Session>('GET', '/api/session').catch(() => ({}));
 }

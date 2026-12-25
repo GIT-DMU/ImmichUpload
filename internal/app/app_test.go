@@ -21,7 +21,10 @@ import (
 
 const testPassword = "correct horse"
 
-func init() { silenceTimeout = 2 * time.Second }
+func init() {
+	silenceTimeout = 2 * time.Second
+	hashRounds = 1000
+}
 
 var testLanguages = []string{"de", "en"}
 
@@ -227,6 +230,42 @@ func TestRevokingAndSigningOut(t *testing.T) {
 	a.must(err)
 	a.equal(count, 1)
 	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
+}
+
+func TestNewPasswordSignsEveryoneOut(t *testing.T) {
+	a := start(t)
+	a.equal(a.upload([]byte("photo"), "a.jpg").status, 200)
+	total := func(cookie string) any { return a.call("GET", "/api/photos", nil, "Cookie", cookie).body["total"] }
+	other := a.signIn()
+	use := func(password string) int64 {
+		count, err := a.server.store.usePassword(password)
+		a.must(err)
+		return count
+	}
+	a.equal(use(testPassword), 0)
+	a.equal(total(a.cookie), 1)
+
+	a.equal(use("something new"), 2)
+	a.equal(a.call("GET", "/api/photos", nil).status, 401)
+	a.equal(a.call("GET", "/api/session", nil).body, map[string]any{"signedIn": false, "passwordChanged": true, "name": "Oma"})
+	a.equal(a.call("GET", "/api/session", nil, "Cookie", "").body, map[string]any{"signedIn": false})
+	a.equal(use("something new"), 0)
+
+	signIn := func(name, cookie string) string {
+		result := a.call("POST", "/api/login", map[string]string{"name": name, "password": testPassword}, "Cookie", cookie)
+		a.equal(result.status, 200)
+		return strings.Split(result.header.Get("Set-Cookie"), ";")[0]
+	}
+	// The same browser and name get their uploads back, but only once and nobody else does.
+	a.equal(total(signIn("Oma", "")), 0)
+	a.equal(total(signIn("Oma", other)), 0)
+	again := signIn("Oma", a.cookie)
+	a.equal(total(again), 1)
+	a.equal(total(signIn("Oma", a.cookie)), 0)
+
+	a.equal(use("yet another one"), 4)
+	a.equal(total(signIn("Opa", again)), 0)
+	a.equal(total(signIn("Oma", again)), 0)
 }
 
 func TestPlainCookieDoesNotCountOverHTTPS(t *testing.T) {

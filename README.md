@@ -60,7 +60,7 @@ docker exec immichupload immichupload revoke <id>   # sign out a device
 docker exec immichupload immichupload revoke-all    # sign out everyone
 ```
 
-Devices stay signed in when you change the password. What someone uploaded is remembered per device, so the list starts empty after signing in again.
+Changing `UPLOAD_PASSWORD` signs out all devices. Whoever signs in again with the new password, on the same device and with the same name, still sees their earlier uploads.
 
 ## Contributing
 
