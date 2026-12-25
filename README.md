@@ -2,8 +2,11 @@
   <img src="web/public/icons/icon.svg" alt="" width="140">
   <h1>ImmichUpload</h1>
   <p>Let your family add photos to an <a href="https://immich.app">Immich</a> album without showing them everyone else's.</p>
-  <p><strong>This project is not affiliated with Immich.</strong></p>
 </div>
+
+> [!IMPORTANT]
+> **Unofficial community project.** Not affiliated with or endorsed by Immich or FUTO.
+> Immich is a trademark of FUTO.
 
 <img src="docs/screenshots.png" alt="Sign-in, a finished upload and files from the share menu on a phone">
 
