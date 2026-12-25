@@ -26,7 +26,7 @@ jobs:
       - run: npm ci --ignore-scripts && npm run build
         working-directory: src/web
       - run: test -z "$(gofmt -l .)" && go vet ./...
-      - run: go test -race ./test
+      - run: go test -race ./tests
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: npm audit --audit-level=high
         working-directory: src/web

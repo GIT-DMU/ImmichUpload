@@ -1,5 +1,5 @@
-// Package test checks the app from the outside, through its HTTP API and a simulated Immich.
-package test
+// Package tests checks the app from the outside, through its HTTP API and a simulated Immich.
+package tests
 
 import (
 	"bytes"
