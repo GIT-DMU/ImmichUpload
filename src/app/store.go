@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -70,7 +71,7 @@ type photo struct {
 
 func openStore(dataDir string) (*store, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("DATA_DIR cannot be created: %w", err)
 	}
 	path := url.URL{Path: filepath.ToSlash(filepath.Join(dataDir, "immichupload.db"))}
 	options := "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=temp_store(MEMORY)"
@@ -82,7 +83,7 @@ func openStore(dataDir string) (*store, error) {
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
-		return nil, err
+		return nil, fmt.Errorf("The database in DATA_DIR (%s) cannot be used. Is the folder writable for this user? %w", dataDir, err)
 	}
 	return &store{db}, nil
 }
@@ -153,7 +154,6 @@ func (s *store) usePassword(password string) (signedOut int64, err error) {
 	return signedOut, tx.Commit()
 }
 
-// Lower in the tests
 const hashRounds = 600_000
 
 // slowHash makes guessing the password expensive for someone who got hold of the database.

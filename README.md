@@ -62,9 +62,11 @@ docker exec immichupload immichupload revoke-all    # sign out everyone
 
 Changing `UPLOAD_PASSWORD` signs out all devices. Whoever signs in again with the new password, on the same device and with the same name, still sees their earlier uploads.
 
+`docker logs immichupload` shows who signed in, every upload and whatever went wrong.
+
 ## Contributing
 
-You need Go and Node.js. Build the interface with `npm ci && npm run build` in `web`, then the server with `go build`. `go test ./...` runs the tests.
+You need Go and Node.js. Build the interface with `npm ci && npm run build` in `src/web`, then the server with `go build`. `go test ./...` runs the tests.
 
 To add a language, copy [`src/web/locales/en.json`](src/web/locales/en.json) and translate it.
 

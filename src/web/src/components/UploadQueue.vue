@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { t } from '../i18n';
+import { errorText, t } from '../i18n';
 import { reloadPhotos } from '../photos';
 import { canRetry, currentBatch, retry, uploading, uploads, type Upload } from '../uploads';
 
@@ -25,6 +25,12 @@ const notes = computed(() => {
   else if (duplicates > 0 && duplicates < currentBatch.value.length) list.push(t('duplicates', { count: duplicates }));
   if (failed > 0) list.push(t('failures', { count: failed }));
   return list.join(' ');
+});
+
+// In full, because the tiles have little space.
+const reasons = computed(() => {
+  const failed = currentBatch.value.filter((item) => item.state === 'failed');
+  return [...new Set(failed.map((item) => errorText(item.error)))];
 });
 
 function clear() {
@@ -65,6 +71,7 @@ onBeforeUnmount(() => listeners.abort());
       <div>
         <h2 id="summary-title" aria-live="polite">{{ title }}</h2>
         <p id="summary-text">{{ notes }}</p>
+        <p v-for="reason in reasons" :key="reason" class="reason">{{ reason }}</p>
       </div>
       <button
         v-if="!uploading && uploads.some(canRetry)"

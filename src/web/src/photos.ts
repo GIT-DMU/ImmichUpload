@@ -20,6 +20,8 @@ interface Page {
 
 const loaded = shallowRef<Photo[]>([]);
 const total = ref(0);
+/** Error code if they could not be loaded */
+export const photosProblem = ref<string>();
 /** The photo shown full screen */
 export const viewer = reactive({ id: undefined as string | undefined });
 
@@ -47,6 +49,7 @@ export function resetPhotos() {
   generation++;
   loading = undefined;
   next = undefined;
+  photosProblem.value = undefined;
   total.value = 0;
   loaded.value = [];
   viewer.id = undefined;
@@ -69,13 +72,16 @@ function load(before?: number): Promise<void> {
   loading ??= request<Page>('GET', before === undefined ? '/api/photos' : `/api/photos?before=${before}`)
     .then((page) => {
       if (current !== generation) return;
+      photosProblem.value = undefined;
       next = page.next;
       total.value = page.total;
       loaded.value = before === undefined ? page.photos : [...loaded.value, ...page.photos];
     })
     .catch((error: unknown) => {
       // Anything else is tried again when scrolling further or opening the page the next time.
-      if (error instanceof ApiError && error.status === 401 && current === generation) signedOut();
+      if (current !== generation) return;
+      if (error instanceof ApiError && error.status === 401) signedOut();
+      else photosProblem.value = error instanceof ApiError ? error.code : 'other';
     })
     .finally(() => {
       if (current === generation) loading = undefined;

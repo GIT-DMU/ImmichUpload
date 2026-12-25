@@ -55,6 +55,18 @@ async function cacheFirst(request, pathname) {
 }
 
 async function receiveShare(request) {
+  try {
+    await storeShared(request);
+    return Response.redirect('/?shared', 303);
+  } catch (error) {
+    // For example not enough space for a long video
+    console.error(error);
+    await caches.delete(SHARED).catch(() => {});
+    return Response.redirect('/?shared=failed', 303);
+  }
+}
+
+async function storeShared(request) {
   const form = await request.formData();
   const cache = await caches.open(SHARED);
   for (const file of form.getAll('files')) {
@@ -66,5 +78,4 @@ async function receiveShare(request) {
     };
     await cache.put(`/shared/${crypto.randomUUID()}`, new Response(file, { headers }));
   }
-  return Response.redirect('/?shared', 303);
 }

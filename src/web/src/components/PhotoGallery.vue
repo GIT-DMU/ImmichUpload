@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { dayLabel } from '../dates';
-import { t } from '../i18n';
-import { earlier, loadMore, photoCount, type Photo } from '../photos';
+import { errorText, t } from '../i18n';
+import { earlier, loadMore, photoCount, photosProblem, reloadPhotos, type Photo } from '../photos';
 import { newestFirst, type Upload } from '../uploads';
 import PhotoTile from './PhotoTile.vue';
 import UploadTile from './UploadTile.vue';
@@ -45,5 +45,9 @@ onBeforeUnmount(() => observer.disconnect());
       </ul>
     </template>
   </section>
+  <div v-if="photosProblem" id="gallery-problem" class="alert" role="alert">
+    <p>{{ t('uploadsMissing') }} {{ errorText(photosProblem) }}</p>
+    <button type="button" class="button small secondary" @click="reloadPhotos">{{ t('retry') }}</button>
+  </div>
   <div ref="end"></div>
 </template>

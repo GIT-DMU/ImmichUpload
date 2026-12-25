@@ -2,8 +2,9 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -99,9 +100,10 @@ func (u *uploads) checkSpace(size int64) error {
 func (u *uploads) hasSpace(size int64) error {
 	free, err := freeSpace(u.dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("free space in %s: %w", u.dir, err)
 	}
 	if free-u.arriving-size < keepFree {
+		slog.Error("Not enough free space, 1 GB always stays free", "folder", u.dir, "free", free, "needed", size)
 		return fail(http.StatusInsufficientStorage, "storage_full")
 	}
 	return nil
@@ -126,7 +128,10 @@ func (u *uploads) release(size int64) {
 
 func (u *uploads) create(d *device, name string, size, lastModified int64) (*uploadOffset, error) {
 	fileName := cleanFileName(name)
-	if fileName == "" || size <= 0 {
+	if size == 0 {
+		return nil, fail(http.StatusBadRequest, "empty")
+	}
+	if fileName == "" || size < 0 {
 		return nil, fail(http.StatusBadRequest, "invalid_request")
 	}
 	if size > u.maxFileSize {
@@ -300,11 +305,18 @@ func (u *uploads) sendToImmich(target *upload) {
 
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
+	details := []any{"name", target.device.Name, "file", target.fileName, "bytes", target.size}
+	if err != nil {
+		err = logged(err, details...)
+		slog.Error("Upload failed", append(details, "reason", err)...)
+	} else {
+		slog.Info("Uploaded", append(details, "result", result.Status, "asset", result.ID)...)
+		if err := os.Remove(target.path); err != nil {
+			slog.Error("Cannot delete an uploaded file", "error", err)
+		}
+	}
 	target.result, target.err = result, err
 	target.usedAt = time.Now()
-	if err == nil {
-		os.Remove(target.path)
-	}
 	close(target.finishing)
 	target.finishing = nil
 }
@@ -325,7 +337,7 @@ func (u *uploads) cancel(d *device, id string) error {
 
 func (u *uploads) remove(target *upload) {
 	if err := os.Remove(target.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Printf("Cannot delete an unfinished upload: %v", err)
+		slog.Error("Cannot delete an unfinished upload", "error", err)
 	}
 	delete(u.open, target.id)
 }

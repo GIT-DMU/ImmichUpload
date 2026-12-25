@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import { request } from './api';
+import { ApiError, request } from './api';
 
 interface Session {
   signedIn?: boolean;
@@ -21,8 +21,8 @@ export const session = reactive({
 export async function loadSession(): Promise<boolean> {
   try {
     session.current = await request<Session>('GET', '/api/session');
-  } catch {
-    session.current = { problem: 'network' };
+  } catch (error) {
+    session.current = { problem: error instanceof ApiError ? error.code : 'other' };
     session.view = 'main';
     return false;
   }

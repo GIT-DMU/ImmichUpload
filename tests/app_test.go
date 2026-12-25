@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,8 +29,35 @@ const (
 	maxOpenPerDevice = 20
 )
 
+// logs collects what all tests write to the log.
+var logs safeBuffer
+
+type safeBuffer struct {
+	mutex sync.Mutex
+	text  strings.Builder
+}
+
+func (b *safeBuffer) Write(data []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.text.Write(data)
+}
+
+// find returns the lines that contain all the parts.
+func (b *safeBuffer) find(parts ...string) (found []string) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	for line := range strings.Lines(b.text.String()) {
+		if !slices.ContainsFunc(parts, func(part string) bool { return !strings.Contains(line, part) }) {
+			found = append(found, line)
+		}
+	}
+	return found
+}
+
 func init() {
 	app.SilenceTimeout = 2 * time.Second
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 }
 
 var testLanguages = []string{"de", "en"}
@@ -615,6 +643,37 @@ func TestLimitsAreEnforced(t *testing.T) {
 	}
 	a.equal(a.call("DELETE", url, nil).status, 200)
 	a.equal(a.call("GET", url, nil).status, 404)
+}
+
+func TestLogTellsWhatHappened(t *testing.T) {
+	a := start(t)
+	id := newUUID() // the log is shared by all tests
+	a.upload(randomBytes(1000), id+"-ok.jpg")
+	a.equal(len(logs.find("level=INFO", "Uploaded", "name=Oma", id+"-ok.jpg", "result=created")), 1)
+
+	a.immich.failNext = 1
+	a.equal(a.upload(randomBytes(1000), id+"-failure.jpg").status, 502)
+	a.equal(len(logs.find("level=ERROR", "Upload failed", id+"-failure.jpg", "immich_unreachable")), 1)
+
+	a.equal(a.call("POST", "/api/uploads", map[string]any{"name": id + "\nline.exe", "size": 1}).body["error"], "unsupported")
+	a.equal(len(logs.find("Upload refused", "reason=unsupported", id+`\nline.exe`)), 1)
+	a.equal(a.call("POST", "/api/uploads", map[string]any{"name": "a.jpg", "size": 0}).body["error"], "empty")
+
+	for range 15 {
+		a.login("wrong", id)
+	}
+	a.equal(len(logs.find("Wrong password", "client="+id)), 10)
+	a.equal(len(logs.find("blocked for this client", "client="+id)), 1)
+	a.equal(len(logs.find(testPassword)), 0)
+}
+
+func TestDiskProblemsAreLogged(t *testing.T) {
+	a := start(t)
+	url := a.create("a.jpg", 10)
+	incoming := filepath.Join(a.dir, "incoming")
+	a.must(os.RemoveAll(incoming))
+	a.equal(a.call("PUT", url+"?offset=0", randomBytes(10)).body["error"], "server_error")
+	a.equal(len(logs.find("level=ERROR", "Unexpected error", "PUT "+url)), 1)
 }
 
 func TestPages(t *testing.T) {

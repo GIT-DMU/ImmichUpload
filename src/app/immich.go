@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -74,7 +74,7 @@ func (i *immich) do(request *http.Request) (*http.Response, error) {
 	response, err := i.client.Do(request)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			log.Printf("Immich %s: %v", route, err)
+			slog.Error("Cannot reach Immich", "request", route, "error", err)
 		}
 		return nil, fail(http.StatusBadGateway, "immich_unreachable")
 	}
@@ -90,7 +90,7 @@ func (i *immich) do(request *http.Request) (*http.Response, error) {
 		// Normal for a moment after an upload, until Immich has created the thumbnail.
 		return nil, fail(http.StatusNotFound, "not_found")
 	}
-	log.Printf("Immich %s: %d %q", route, response.StatusCode, body)
+	slog.Error("Immich refused a request", "request", route, "status", response.StatusCode, "answer", string(body))
 	switch {
 	case response.StatusCode >= 500:
 		return nil, fail(http.StatusBadGateway, "immich_unreachable")
@@ -108,7 +108,7 @@ func (i *immich) json(request *http.Request, result any) error {
 	}
 	defer response.Body.Close()
 	if err := json.NewDecoder(io.LimitReader(response.Body, 64*megabyte)).Decode(result); err != nil {
-		log.Printf("Immich %s: %v", request.URL.Path, err)
+		slog.Error("Cannot understand the answer of Immich", "request", request.Method+" "+request.URL.Path, "error", err)
 		return fail(http.StatusBadGateway, "immich_unreachable")
 	}
 	return nil
@@ -129,7 +129,9 @@ func (i *immich) getInfo() (*immichInfo, error) {
 	if time.Now().Before(i.infoExpires) {
 		return i.info, i.infoErr
 	}
+	previous, previousErr := i.info, i.infoErr
 	i.info, i.infoErr = i.loadInfo()
+	i.logChange(previous, previousErr)
 	cacheTime := infoCacheTime
 	if i.infoErr != nil {
 		cacheTime = infoCacheTimeAfterError
@@ -138,6 +140,20 @@ func (i *immich) getInfo() (*immichInfo, error) {
 	}
 	i.infoExpires = time.Now().Add(cacheTime)
 	return i.info, i.infoErr
+}
+
+// logChange tells the operator when Immich becomes usable. What went wrong is in the log already.
+func (i *immich) logChange(previous *immichInfo, previousErr error) {
+	switch {
+	case i.infoErr != nil && previousErr != nil:
+	case i.infoErr != nil:
+		slog.Error("Immich is not usable. Check IMMICH_URL, IMMICH_API_KEY and IMMICH_ALBUM_ID")
+	case previous == nil || previous.canView != i.info.canView:
+		slog.Info("Connected to Immich", "album", i.info.albumName)
+		if !i.info.canView {
+			slog.Warn("The API key lacks asset.view, so nobody can look at their earlier uploads")
+		}
+	}
 }
 
 func (i *immich) loadInfo() (*immichInfo, error) {
@@ -249,6 +265,7 @@ func (i *immich) addToAlbum(filePath, fileName string, modifiedAt time.Time) (as
 		return "", "", err
 	}
 	if !uuidPattern.MatchString(asset.ID) {
+		slog.Error("Immich did not return the ID of the uploaded file", "answer", asset.ID)
 		return "", "", fail(http.StatusBadGateway, "immich_unreachable")
 	}
 
@@ -273,6 +290,6 @@ func (i *immich) addToAlbum(filePath, fileName string, modifiedAt time.Time) (as
 	case len(results) == 1 && results[0].Error == "duplicate":
 		return asset.ID, "duplicate", nil
 	}
-	log.Printf("Immich did not add %s to the album: %+v", asset.ID, results)
+	slog.Error("Immich did not add the file to the album", "asset", asset.ID, "answer", results)
 	return "", "", fail(http.StatusInternalServerError, "immich_denied")
 }

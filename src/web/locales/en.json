@@ -51,6 +51,9 @@
   "previous": "Previous",
   "next": "Next",
   "previewMissing": "There is no preview. It may still be in the making, or the file was deleted.",
+  "uploadsMissing": "Your earlier uploads cannot be shown.",
+  "stillSignedIn": "You are still signed in.",
+  "shareFailed": "The shared files did not arrive. Please choose them here instead.",
   "errors": {
     "wrong_password": "Wrong password.",
     "name_missing": "Please enter your name.",
@@ -63,6 +66,10 @@
     "storage_full": "The server is full",
     "unreadable": "File cannot be read. Please choose it again.",
     "network": "No connection to the server.",
+    "empty": "File is empty",
+    "busy": "Too many uploads at once. Please try again in a moment.",
+    "proxy_limit": "The web server in front of this page refuses files of this size. Its limit or CHUNK_SIZE_MB needs changing.",
+    "server_error": "The server has a problem. Its log tells more.",
     "other": "Something went wrong."
   }
 }

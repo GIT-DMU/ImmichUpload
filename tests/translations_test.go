@@ -3,6 +3,7 @@ package tests
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"testing"
@@ -31,6 +32,32 @@ func TestTranslationsAreComplete(t *testing.T) {
 		}
 	}
 }
+
+// TestServerErrorsHaveAText makes sure that nobody only reads "Something went wrong" for no reason.
+func TestServerErrorsHaveAText(t *testing.T) {
+	english := load(t, "en")
+	// Handled by the page itself, or only possible with hand-made requests
+	internal := []string{"signed_out", "wrong_offset", "upload_unknown", "invalid_request", "not_found", "not_allowed", "foreign_site"}
+	files, _ := filepath.Glob("../src/app/*.go")
+	codes := 0
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range errorCode.FindAllStringSubmatch(string(content), -1) {
+			codes++
+			if english["errors."+match[1]] == "" && !slices.Contains(internal, match[1]) {
+				t.Errorf("%s: %s has no text", file, match[1])
+			}
+		}
+	}
+	if codes < 20 {
+		t.Fatal("only", codes, "errors found")
+	}
+}
+
+var errorCode = regexp.MustCompile(`(?:fail\([^"\n]+, |code: )"(\w+)"`)
 
 // Some languages have more plural forms than English.
 var pluralForm = regexp.MustCompile(`\.(zero|two|few|many)$`)

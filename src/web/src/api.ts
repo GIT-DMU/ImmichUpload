@@ -8,7 +8,9 @@ export class ApiError extends Error {
     readonly details: Details = {},
   ) {
     super(`Request failed with status ${status}`);
-    this.code = String(details.error ?? (status === 0 || status >= 500 ? 'network' : 'other'));
+    // Without a code, the answer comes from a proxy and not from our server.
+    const fallback = status === 413 ? 'proxy_limit' : status === 0 || status >= 500 ? 'network' : 'other';
+    this.code = String(details.error ?? fallback);
   }
 
   /** Worth trying again without the user doing anything. */

@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { addFiles } from './uploads';
 
 const CACHE = 'shared-files';
@@ -9,7 +9,19 @@ const CACHE = 'shared-files';
  */
 export const sharedFiles = shallowRef<File[]>([]);
 
+export const shareFailed = ref(false);
+
 export async function loadSharedFiles() {
+  try {
+    if (location.search === '?shared=failed') shareFailed.value = true;
+    await readSharedFiles();
+  } catch (error) {
+    console.error(error);
+    shareFailed.value = true;
+  }
+}
+
+async function readSharedFiles() {
   if (!('caches' in window)) return;
   if (location.search) history.replaceState(null, '', '/');
   const cache = await caches.open(CACHE);

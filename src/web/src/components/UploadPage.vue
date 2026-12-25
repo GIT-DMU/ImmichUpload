@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { request } from '../api';
+import { ApiError, request } from '../api';
 import { errorText, t } from '../i18n';
 import { session } from '../session';
-import { decideSharedFiles, forgetSharedFiles, sharedFiles } from '../shared';
+import { decideSharedFiles, forgetSharedFiles, sharedFiles, shareFailed } from '../shared';
 import { addFiles } from '../uploads';
 import AppIcon from './AppIcon.vue';
 import InstallHint from './InstallHint.vue';
 import PhotoGallery from './PhotoGallery.vue';
 import UploadQueue from './UploadQueue.vue';
 
+const signOutProblem = ref<string>();
 async function signOut() {
   if (!confirm(t('confirmSignOut'))) return;
-  await request('POST', '/api/logout').catch(() => {});
+  try {
+    await request('POST', '/api/logout');
+  } catch (error) {
+    signOutProblem.value = error instanceof ApiError ? error.code : 'other';
+    return;
+  }
   // The next person on this device must not get to see them.
   await forgetSharedFiles().catch(() => {});
   location.reload();
@@ -64,6 +70,11 @@ onBeforeUnmount(() => listeners.abort());
       </button>
     </div>
     <p v-if="session.current.problem" class="alert" role="alert">{{ errorText(session.current.problem) }}</p>
+
+    <p v-if="signOutProblem" id="logout-problem" class="alert" role="alert">
+      {{ t('stillSignedIn') }} {{ errorText(signOutProblem) }}
+    </p>
+    <p v-if="shareFailed" id="share-problem" class="alert" role="alert">{{ t('shareFailed') }}</p>
 
     <InstallHint />
 

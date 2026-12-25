@@ -5,7 +5,7 @@ import { session, signedOut } from './session';
 const PARALLEL = 3;
 const MAX_ATTEMPTS = 8;
 const DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024;
-const PERMANENT_ERRORS = ['too_large', 'unsupported', 'unreadable'];
+const PERMANENT_ERRORS = ['too_large', 'unsupported', 'unreadable', 'empty'];
 
 export interface Upload {
   key: number;

@@ -9,7 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -78,7 +78,7 @@ func New(config Config, files fs.FS) (*Server, error) {
 		return nil, err
 	}
 	if signedOut > 0 {
-		log.Printf("The password has changed, %d device(s) have to sign in again.", signedOut)
+		slog.Info("The password has changed, all devices have to sign in again", "devices", signedOut)
 	}
 	immich := newImmich(config)
 	uploads, err := newUploads(config, immich, store)
@@ -124,18 +124,8 @@ func (s *Server) Close() error {
 	return s.store.close()
 }
 
-// LogConnection tells the operator whether Immich can be used.
-func (s *Server) LogConnection() {
-	info, err := s.immich.getInfo()
-	if err != nil {
-		log.Print("Immich is not usable yet. Check IMMICH_URL, IMMICH_API_KEY and IMMICH_ALBUM_ID.")
-		return
-	}
-	log.Printf("Connected to Immich, uploads go to the album %q", info.albumName)
-	if !info.canView {
-		log.Print("The API key lacks asset.view, so nobody can look at their earlier uploads.")
-	}
-}
+// CheckConnection asks Immich for the album, so the log tells right after the start if that works.
+func (s *Server) CheckConnection() { s.immich.getInfo() }
 
 func (s *Server) housekeeping() {
 	ticker := time.NewTicker(10 * time.Minute)
@@ -146,7 +136,7 @@ func (s *Server) housekeeping() {
 			return
 		case <-ticker.C:
 			if err := s.CleanUp(time.Now()); err != nil {
-				log.Printf("Cleaning up: %v", err)
+				slog.Error("Cannot clean up", "error", err)
 			}
 		}
 	}
@@ -191,12 +181,13 @@ type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 func (s *Server) api(handle handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameSite(r) {
+			slog.Warn("Refused a request from another website", "origin", r.Header.Get("Origin"), "host", r.Host)
 			writeError(w, fail(http.StatusForbidden, "foreign_site"))
 			return
 		}
 		result, err := handle(w, r)
 		if err != nil {
-			writeError(w, err)
+			writeError(w, logged(err, "request", r.Method+" "+r.URL.Path))
 		} else if result != nil {
 			writeJSON(w, http.StatusOK, result)
 		}
@@ -238,9 +229,6 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 func writeError(w http.ResponseWriter, err error) {
 	var known *apiError
 	if !errors.As(err, &known) {
-		if !isDisconnect(err) {
-			log.Printf("Unexpected error: %v", err)
-		}
 		known = &apiError{status: http.StatusInternalServerError, code: "server_error"}
 	}
 	body := map[string]any{"error": known.code}
@@ -250,8 +238,21 @@ func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, known.status, body)
 }
 
+// logged writes an unexpected error to the log and returns what the browser may know about it.
+func logged(err error, details ...any) error {
+	var known *apiError
+	if errors.As(err, &known) {
+		return err
+	}
+	if !isDisconnect(err) {
+		slog.Error("Unexpected error", append(details, "error", err)...)
+	}
+	return fail(http.StatusInternalServerError, "server_error")
+}
+
 func isDisconnect(err error) bool {
-	var network net.Error
+	// Not net.Error, because errors of the file system match that as well.
+	var network *net.OpError
 	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.Canceled) || errors.As(err, &network)
 }
 
@@ -372,7 +373,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	hash := sha256.Sum256([]byte(input.Password))
 	if subtle.ConstantTimeCompare(hash[:], s.passwordHash[:]) != 1 {
-		log.Printf("Failed sign-in from %q", ip)
+		slog.Warn("Wrong password", "client", ip)
 		return nil, fail(http.StatusUnauthorized, "wrong_password")
 	}
 	s.limiter.succeeded(ip)
@@ -396,6 +397,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 	}
 	s.setCookie(w, r, token, cookieAge)
+	slog.Info("Signed in", "name", string(name), "client", ip)
 	return struct{}{}, nil
 }
 
@@ -408,6 +410,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
 		if _, err := s.store.revoke(d.ID); err != nil {
 			return nil, err
 		}
+		slog.Info("Signed out", "name", d.Name)
 	}
 	s.setCookie(w, r, "", -time.Second)
 	// Photos should not stay behind on a shared computer.
@@ -426,7 +429,12 @@ func (s *Server) createUpload(w http.ResponseWriter, r *http.Request, d *device)
 	if err := readJSON(w, r, &input); err != nil {
 		return nil, err
 	}
-	return s.uploads.create(d, input.Name, input.Size, input.LastModified)
+	created, err := s.uploads.create(d, input.Name, input.Size, input.LastModified)
+	var refused *apiError
+	if errors.As(err, &refused) {
+		slog.Warn("Upload refused", "reason", refused.code, "name", d.Name, "file", input.Name, "bytes", input.Size)
+	}
+	return created, err
 }
 
 func (s *Server) receiveChunk(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -519,14 +527,16 @@ func (s *Server) sendMedia(w http.ResponseWriter, r *http.Request, d *device) (a
 	defer cancel()
 	timer := time.AfterFunc(apiTimeout, cancel)
 	media, err := s.immich.media(ctx, id, kind, r.Header.Get("Range"))
-	timer.Stop()
+	if !timer.Stop() && err != nil {
+		slog.Error("Immich took too long", "asset", id, "kind", kind)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer media.Body.Close()
 	contentType := strings.TrimSpace(strings.Split(media.Header.Get("Content-Type"), ";")[0])
 	if !mediaPattern.MatchString(contentType) {
-		log.Printf("Immich sent the unexpected type %q for a %s", contentType, kind)
+		slog.Error("Immich sent an unexpected type", "type", contentType, "asset", id, "kind", kind)
 		return nil, fail(http.StatusBadGateway, "immich_unreachable")
 	}
 	header.Set("Content-Type", contentType)

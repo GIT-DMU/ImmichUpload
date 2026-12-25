@@ -18,6 +18,8 @@ async function start() {
   resume();
   reloadPhotos();
   await loadSharedFiles();
+  // Immich may only be restarting.
+  if (session.current.problem) setTimeout(start, 30_000);
 }
 
 watch(

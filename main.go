@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	log.SetFlags(0)
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	var err error
 	switch {
 	case len(os.Args) < 2:
@@ -50,14 +50,16 @@ func serve() error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    32 << 10,
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go server.LogConnection()
+	go server.CheckConnection()
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
 		<-ctx.Done()
+		slog.Info("Stopping")
 		timeout, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		if httpServer.Shutdown(timeout) != nil {
@@ -65,7 +67,7 @@ func serve() error {
 		}
 	}()
 
-	log.Printf("ImmichUpload is listening on port %d", config.Port)
+	slog.Info("ImmichUpload is starting", "port", config.Port)
 	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

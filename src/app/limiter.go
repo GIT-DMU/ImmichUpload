@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log/slog"
 	"net/netip"
 	"sync"
 	"time"
@@ -16,6 +17,16 @@ const (
 type attempts struct {
 	count   int
 	resetAt time.Time
+	// Only the first refusal is logged, or an attacker could fill the disk.
+	logged bool
+}
+
+func (a *attempts) refuse(now time.Time, message, client string) time.Duration {
+	if !a.logged {
+		a.logged = true
+		slog.Warn(message, "client", client, "until", a.resetAt)
+	}
+	return a.resetAt.Sub(now)
 }
 
 // LoginLimiter counts failed sign-ins per client and overall.
@@ -47,10 +58,10 @@ func (l *LoginLimiter) Attempt(ip string, now time.Time) time.Duration {
 		client = nil
 	}
 	if client != nil && client.count >= attemptsPerClient {
-		return client.resetAt.Sub(now)
+		return client.refuse(now, "Too many wrong passwords, sign-in is blocked for this client", key)
 	}
 	if l.total.count >= attemptsTotal {
-		return l.total.resetAt.Sub(now)
+		return l.total.refuse(now, "Too many wrong passwords, sign-in is blocked for everyone", key)
 	}
 	if client == nil {
 		client = &attempts{resetAt: now.Add(limiterWindow)}

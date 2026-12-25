@@ -51,6 +51,9 @@
   "previous": "Zurück",
   "next": "Weiter",
   "previewMissing": "Keine Vorschau vorhanden. Sie wird vielleicht noch erstellt oder die Datei wurde gelöscht.",
+  "uploadsMissing": "Deine früheren Uploads können gerade nicht angezeigt werden.",
+  "stillSignedIn": "Du bist noch angemeldet.",
+  "shareFailed": "Die geteilten Dateien sind nicht angekommen. Bitte wähle sie hier aus.",
   "errors": {
     "wrong_password": "Das Passwort stimmt nicht.",
     "name_missing": "Bitte gib deinen Namen ein.",
@@ -63,6 +66,10 @@
     "storage_full": "Der Server ist voll",
     "unreadable": "Datei ist nicht lesbar. Bitte wähle sie neu aus.",
     "network": "Keine Verbindung zum Server.",
+    "empty": "Datei ist leer",
+    "busy": "Zu viele Uploads auf einmal. Bitte versuche es gleich noch einmal.",
+    "proxy_limit": "Der Webserver vor dieser Seite lehnt Dateien dieser Größe ab. Sein Limit oder CHUNK_SIZE_MB muss angepasst werden.",
+    "server_error": "Der Server hat ein Problem. Mehr steht in seinem Protokoll.",
     "other": "Etwas ist schiefgelaufen."
   }
 }
