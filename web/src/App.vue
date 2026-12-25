@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import { onMounted, watch } from 'vue';
+import LoginForm from './components/LoginForm.vue';
+import PhotoViewer from './components/PhotoViewer.vue';
+import UploadPage from './components/UploadPage.vue';
+import { reloadPhotos, resetPhotos, viewer } from './photos';
+import { loadSession, session } from './session';
+import { loadSharedFiles } from './shared';
+import { resume } from './uploads';
+
+async function start() {
+  if (!(await loadSession())) {
+    // Opened without a connection. Try again until there is one.
+    setTimeout(start, 5000);
+    return;
+  }
+  if (!session.current.signedIn) return;
+  resume();
+  reloadPhotos();
+  await loadSharedFiles();
+}
+
+watch(
+  () => session.view,
+  (view) => view === 'login' && resetPhotos(),
+);
+onMounted(start);
+</script>
+
+<template>
+  <LoginForm v-if="session.view === 'login'" @signed-in="start" />
+  <UploadPage v-else-if="session.view === 'main'" />
+  <PhotoViewer v-if="viewer.id" />
+</template>

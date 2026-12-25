@@ -1,0 +1,120 @@
+package app
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"html"
+	"io/fs"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+)
+
+var contentTypes = map[string]string{
+	".html":        "text/html; charset=utf-8",
+	".js":          "text/javascript; charset=utf-8",
+	".css":         "text/css; charset=utf-8",
+	".svg":         "image/svg+xml",
+	".png":         "image/png",
+	".woff2":       "font/woff2",
+	".txt":         "text/plain; charset=utf-8",
+	".webmanifest": "application/manifest+json",
+}
+
+type staticFile struct {
+	contentType, etag, cacheControl string
+	content                         []byte
+}
+
+// staticFiles holds the whole user interface in memory, so a request can never reach other files.
+type staticFiles map[string]staticFile
+
+func loadStaticFiles(files fs.FS, title string) (staticFiles, error) {
+	result := staticFiles{}
+	add := func(route string, content []byte) {
+		sum := sha256.Sum256(content)
+		cacheControl := "no-cache"
+		if strings.HasPrefix(route, "/assets/") {
+			cacheControl = "public, max-age=31536000, immutable" // the name contains a hash
+		}
+		contentType := contentTypes[path.Ext(route)]
+		if route == "/" {
+			contentType = contentTypes[".html"]
+		}
+		result[route] = staticFile{contentType, `"` + hex.EncodeToString(sum[:8]) + `"`, cacheControl, content}
+	}
+	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			return err
+		}
+		content, err := fs.ReadFile(files, name)
+		if err != nil {
+			return err
+		}
+		if name == "index.html" {
+			add("/", []byte(strings.ReplaceAll(string(content), "{{title}}", html.EscapeString(title))))
+			return nil
+		}
+		add("/"+name, content)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, found := result["/"]; !found {
+		return nil, errors.New("the user interface is missing, run \"npm run build\" in web/ before \"go build\"")
+	}
+	manifest, err := json.Marshal(webManifest(title))
+	if err != nil {
+		return nil, err
+	}
+	add("/manifest.webmanifest", manifest)
+	return result, nil
+}
+
+func (files staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	file, found := files[r.URL.Path]
+	if !found {
+		writeError(w, fail(http.StatusNotFound, "not_found"))
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, fail(http.StatusMethodNotAllowed, "not_allowed"))
+		return
+	}
+	header := w.Header()
+	header.Set("Content-Type", file.contentType)
+	header.Set("Cache-Control", file.cacheControl)
+	header.Set("Etag", file.etag)
+	if r.Header.Get("If-None-Match") == file.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	header.Set("Content-Length", strconv.Itoa(len(file.content)))
+	if r.Method == http.MethodGet {
+		w.Write(file.content)
+	}
+}
+
+func webManifest(title string) map[string]any {
+	icon := func(name, size string) map[string]string {
+		return map[string]string{"src": "/icons/" + name + ".png", "sizes": size, "type": "image/png"}
+	}
+	maskable := icon("icon-maskable-512", "512x512")
+	maskable["purpose"] = "maskable"
+	return map[string]any{
+		"id": "/", "name": title, "short_name": title, "start_url": "/", "scope": "/",
+		"display": "standalone", "background_color": "#ffffff", "theme_color": "#ffffff",
+		"icons": []any{icon("icon-192", "192x192"), icon("icon-512", "512x512"), maskable},
+		// Android: puts the app into the share sheet of the gallery. Handled in sw.js.
+		"share_target": map[string]any{
+			"action": "/share", "method": "POST", "enctype": "multipart/form-data",
+			"params": map[string]any{
+				"files": []any{map[string]any{"name": "files", "accept": []string{"image/*", "video/*"}}},
+			},
+		},
+	}
+}

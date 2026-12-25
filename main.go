@@ -1,0 +1,89 @@
+// ImmichUpload is a small upload page for a single Immich album.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/GIT-DMU/ImmichUpload/internal/app"
+	"github.com/GIT-DMU/ImmichUpload/web"
+)
+
+func main() {
+	log.SetFlags(0)
+	var err error
+	switch {
+	case len(os.Args) < 2:
+		err = serve()
+	case os.Args[1] == "healthcheck":
+		err = healthcheck()
+	default:
+		err = app.RunCommand(os.Args[1:], os.Stdout)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func serve() error {
+	config, err := app.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	server, err := app.New(config, web.Files())
+	if err != nil {
+		return err
+	}
+	defer server.Close()
+
+	httpServer := &http.Server{
+		Addr:              fmt.Sprintf(":%d", config.Port),
+		Handler:           server,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    32 << 10,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go server.LogConnection()
+	go func() {
+		<-ctx.Done()
+		timeout, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if httpServer.Shutdown(timeout) != nil {
+			httpServer.Close()
+		}
+	}()
+
+	log.Printf("ImmichUpload is listening on port %d", config.Port)
+	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// healthcheck lets the container check itself, the image contains no other programs.
+func healthcheck() error {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	client := http.Client{Timeout: 4 * time.Second}
+	response, err := client.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New(response.Status)
+	}
+	return nil
+}

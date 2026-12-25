@@ -1,0 +1,28 @@
+services:
+  immichupload:
+    image: ghcr.io/git-dmu/immichupload:latest
+    container_name: immichupload
+    restart: unless-stopped
+    environment:
+      IMMICH_URL: ${IMMICH_URL}
+      IMMICH_API_KEY: ${IMMICH_API_KEY}
+      IMMICH_ALBUM_ID: ${IMMICH_ALBUM_ID}
+      UPLOAD_PASSWORD: ${UPLOAD_PASSWORD}
+      APP_TITLE: ${APP_TITLE:-ImmichUpload}
+      # Only behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto
+      TRUST_PROXY: "true"
+    volumes:
+      - immichupload-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  immichupload-data:
