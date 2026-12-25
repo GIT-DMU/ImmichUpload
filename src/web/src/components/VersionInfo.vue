@@ -29,6 +29,6 @@ onBeforeUnmount(() => listeners.abort());
     >
       <AppIcon name="info" />
     </button>
-    <p v-if="open" role="status">ImmichUpload {{ version }}</p>
+    <p v-if="open" role="status">{{ t('version') }}: {{ version }}</p>
   </div>
 </template>

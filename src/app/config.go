@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Version is set when an image is built.
+// Version is the release this is based on. It is set when an image is built.
 var Version = "dev"
 
 const megabyte = 1 << 20
