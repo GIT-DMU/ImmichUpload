@@ -7,8 +7,15 @@ const { photo } = defineProps<{ photo: Photo }>();
 const preview = `/api/photos/${photo.id}/preview`;
 const source = ref(preview);
 const missing = ref(false);
+const ready = ref(false);
 const video = useTemplateRef('video');
 let objectUrl: string | undefined;
+
+/** Safari sometimes draws only the part of a photo that arrived first. So it is shown when all of it is there. */
+async function imageLoaded(event: Event) {
+  await (event.target as HTMLImageElement).decode().catch(() => {});
+  ready.value = true;
+}
 
 function imageFailed() {
   if (objectUrl || !photo.file) {
@@ -41,5 +48,13 @@ onBeforeUnmount(() => {
     preload="metadata"
     @error="missing = true"
   ></video>
-  <img v-else :src="source" :alt="photo.name" draggable="false" @error="imageFailed" />
+  <img
+    v-else
+    :src="source"
+    :alt="photo.name"
+    :class="{ ready }"
+    draggable="false"
+    @load="imageLoaded"
+    @error="imageFailed"
+  />
 </template>

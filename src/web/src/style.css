@@ -615,6 +615,12 @@ body:has(#viewer[open]) {
   object-fit: contain;
   user-select: none;
 }
+#viewer-stage img {
+  opacity: 0;
+}
+#viewer-stage img.ready {
+  opacity: 1;
+}
 #viewer-stage video {
   height: calc(100dvh - 160px);
 }
