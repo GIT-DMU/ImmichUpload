@@ -11,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var contentTypes = map[string]string{
@@ -96,7 +97,11 @@ func (files staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	header.Set("Content-Length", strconv.Itoa(len(file.content)))
 	if r.Method == http.MethodGet {
+		controller := http.NewResponseController(w)
+		controller.SetWriteDeadline(time.Now().Add(silenceTimeout))
 		w.Write(file.content)
+		controller.Flush()
+		controller.SetWriteDeadline(time.Time{}) // the connection may be used again
 	}
 }
 

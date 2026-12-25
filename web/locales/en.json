@@ -43,7 +43,7 @@
     "one": "Add 1 shared file?",
     "other": "Add {count} shared files?"
   },
-  "sharedText": "Sent here from the share menu of this device.",
+  "sharedText": "If you did not share anything just now, choose “Discard”.",
   "sharedAdd": "Add",
   "sharedDiscard": "Discard",
   "uploadedOn": "Uploaded on {date}",

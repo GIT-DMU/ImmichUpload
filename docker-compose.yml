@@ -14,6 +14,7 @@ services:
       TRUST_PROXY: "true"
     volumes:
       - immichupload-data:/data
+    # Do not open this port to the internet, only the reverse proxy should reach it
     ports:
       - "127.0.0.1:8080:8080"
     read_only: true

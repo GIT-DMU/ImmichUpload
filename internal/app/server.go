@@ -28,9 +28,10 @@ const (
 	// Browsers cap cookies at 400 days. Every visit renews it, so a device in use stays signed in.
 	cookieAge     = 400 * 24 * time.Hour
 	photosPerPage = 60
-	// A connection may be slow, but not silent.
-	silenceTimeout = time.Minute
 )
+
+// A connection may be slow, but not silent. Shorter in the tests.
+var silenceTimeout = time.Minute
 
 var (
 	tokenPattern   = regexp.MustCompile(`^[\w-]{43}$`)
@@ -164,6 +165,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for name, value := range securityHeader {
 		w.Header().Set(name, value)
 	}
+	if r.ContentLength != 0 {
+		// Nobody may keep a connection busy by announcing a body and never sending it. Chunks extend
+		// this while data arrives. Requests without a body must not have a deadline, it would also end
+		// a long answer.
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(silenceTimeout))
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -177,11 +184,6 @@ func (s *Server) api(handle handler) http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameSite(r) {
 			writeError(w, fail(http.StatusForbidden, "foreign_site"))
 			return
-		}
-		if r.ContentLength != 0 {
-			// Chunks extend this while data arrives. Requests without a body must not have a
-			// deadline, it would also end a long answer.
-			http.NewResponseController(w).SetReadDeadline(time.Now().Add(silenceTimeout))
 		}
 		result, err := handle(w, r)
 		if err != nil {
@@ -273,12 +275,16 @@ func (s *Server) clientIP(r *http.Request) string {
 	return host
 }
 
+func (s *Server) isHTTPS(r *http.Request) bool {
+	return s.lastForwarded(r, "X-Forwarded-Proto") == "https"
+}
+
 func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, token string, age time.Duration) {
 	cookie := http.Cookie{
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(age.Seconds()),
 	}
-	if s.lastForwarded(r, "X-Forwarded-Proto") == "https" {
+	if s.isHTTPS(r) {
 		cookie.Secure = true
 		if _, err := r.Cookie(cookieName); err == nil {
 			// Left over from a visit without HTTPS
@@ -292,7 +298,11 @@ func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, token string,
 }
 
 func (s *Server) currentDevice(r *http.Request) (*device, string, error) {
-	for _, name := range []string{secureCookieName, cookieName} {
+	names := []string{secureCookieName, cookieName}
+	if s.isHTTPS(r) {
+		names = names[:1] // the other one could come from another subdomain
+	}
+	for _, name := range names {
 		if cookie, err := r.Cookie(name); err == nil && tokenPattern.MatchString(cookie.Value) {
 			d, err := s.store.findDevice(cookie.Value)
 			return d, cookie.Value, err
@@ -403,7 +413,9 @@ func (s *Server) createUpload(w http.ResponseWriter, r *http.Request, d *device)
 
 func (s *Server) receiveChunk(w http.ResponseWriter, r *http.Request) (any, error) {
 	body := &patientReader{r.Body, http.NewResponseController(w)}
+	var rest io.Reader = r.Body // no patience with strangers
 	result, err := s.signedIn(func(_ http.ResponseWriter, r *http.Request, d *device) (any, error) {
+		rest = body
 		offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 		if err != nil || !uploadPattern.MatchString(r.PathValue("id")) {
 			return nil, fail(http.StatusBadRequest, "invalid_request")
@@ -414,7 +426,7 @@ func (s *Server) receiveChunk(w http.ResponseWriter, r *http.Request) (any, erro
 		if r.ContentLength >= 0 && r.ContentLength <= s.config.ChunkSize {
 			// Closing while the browser is still sending would lose this answer, so read the rest of a
 			// normal chunk. Anything larger is cut off.
-			io.Copy(io.Discard, body)
+			io.Copy(io.Discard, rest)
 		} else {
 			w.Header().Set("Connection", "close")
 		}

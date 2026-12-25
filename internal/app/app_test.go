@@ -21,6 +21,8 @@ import (
 
 const testPassword = "correct horse"
 
+func init() { silenceTimeout = 2 * time.Second }
+
 var testLanguages = []string{"de", "en"}
 
 type testApp struct {
@@ -192,13 +194,12 @@ func TestSignInSetsLongLivedCookieAndStoresOnlyHash(t *testing.T) {
 
 func TestCookieFromAVisitWithoutHTTPSIsReplaced(t *testing.T) {
 	a := start(t)
-	session := a.call("GET", "/api/session", nil, "X-Forwarded-Proto", "https")
-	a.equal(session.body["signedIn"], true)
-	cookies := session.header.Values("Set-Cookie")
+	result := a.login(testPassword, "10.0.0.2", "Cookie", a.cookie, "X-Forwarded-Proto", "https")
+	a.equal(result.status, 200)
+	cookies := result.header.Values("Set-Cookie")
 	a.equal(len(cookies), 2)
-	if !strings.HasPrefix(cookies[0], "immichupload_device=; Path=/; Max-Age=0") || !strings.HasPrefix(cookies[1], "__Host-") {
-		t.Fatal(cookies)
-	}
+	a.equal(strings.HasPrefix(cookies[0], cookieName+"=;"), true)
+	a.equal(strings.HasPrefix(cookies[1], secureCookieName+"="), true)
 }
 
 func TestEverythingNeedsAValidDevice(t *testing.T) {
@@ -226,6 +227,62 @@ func TestRevokingAndSigningOut(t *testing.T) {
 	a.must(err)
 	a.equal(count, 1)
 	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], false)
+}
+
+func TestPlainCookieDoesNotCountOverHTTPS(t *testing.T) {
+	a := start(t)
+	a.equal(a.call("GET", "/api/session", nil).body["signedIn"], true)
+	planted := a.call("GET", "/api/session", nil, "X-Forwarded-Proto", "https")
+	a.equal(planted.body["signedIn"], false)
+	a.equal(planted.header.Get("Set-Cookie"), "")
+	a.equal(a.call("GET", "/api/photos", nil, "X-Forwarded-Proto", "https").status, 401)
+}
+
+func TestSilentConnectionsAreClosed(t *testing.T) {
+	a := start(t)
+	chunk := "PUT /api/uploads/" + newUUID() + "?offset=0"
+	for _, request := range []string{"GET /", "POST /", chunk, "POST /api/login\r\nSec-Fetch-Site: cross-site"} {
+		line, extra, _ := strings.Cut(request, "\r\n")
+		t.Run(line, func(t *testing.T) {
+			t.Parallel()
+			connection, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer connection.Close()
+			fmt.Fprintf(connection, "%s HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\nX-Extra: 1\r\n%s\r\n\r\n", line, extra)
+			go func() {
+				// A single byte now and then must not help.
+				for range 40 {
+					time.Sleep(silenceTimeout / 4)
+					if _, err := connection.Write([]byte("x")); err != nil {
+						return
+					}
+				}
+			}()
+			connection.SetReadDeadline(time.Now().Add(3 * silenceTimeout))
+			if _, err := io.Copy(io.Discard, connection); err != nil && strings.Contains(err.Error(), "timeout") {
+				t.Fatal("still open")
+			}
+		})
+	}
+}
+
+func TestBusyUploadsAreLimited(t *testing.T) {
+	a := start(t)
+	d, err := a.server.store.findDevice(strings.SplitN(a.cookie, "=", 2)[1])
+	a.must(err)
+	for range maxOpenPerDevice {
+		a.create("a.jpg", 10)
+	}
+	a.server.uploads.mutex.Lock()
+	for _, open := range a.server.uploads.open {
+		open.receiving = true
+	}
+	a.server.uploads.mutex.Unlock()
+	_, err = a.server.uploads.create(d, "b.jpg", 10, 0)
+	a.equal(err, "busy")
+	a.equal(a.server.uploads.arriving, 0)
 }
 
 func TestWrongPasswordsAreBlockedPerClient(t *testing.T) {
@@ -258,6 +315,9 @@ func TestLimiterCountsIPv6NetworksAndCapsTheTotal(t *testing.T) {
 		if limiter.attempt(fmt.Sprintf("2001:db8:1:%x::1", i), now) == 0 {
 			t.Fatal("the total has to be capped")
 		}
+	}
+	if clientKey("192.0.2.7:1234") != "192.0.2.7" || clientKey("[2001:db8::1]:1234") != clientKey("2001:db8::2") {
+		t.Fatal("the port must not matter")
 	}
 	if len(limiter.clients) > 200 {
 		t.Fatal("blocked attempts must not use memory")

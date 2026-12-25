@@ -316,6 +316,13 @@ main {
 .notice p {
   font-size: 14px;
 }
+.notice .shared-names {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .notice p svg {
   width: 18px;
   height: 18px;

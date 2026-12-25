@@ -30,7 +30,7 @@ With ImmichUpload, everyone can add photos to the album but only sees what they 
 
 ## Setup
 
-1. Create an Immich user just for the uploads and share the album with it as an **editor**. You can use your own account instead, but then the API key has access to all your photos.
+1. Create an Immich user just for the uploads and share the album with it as an **editor**. Give it a storage quota, so nobody can fill up your disk. You can use your own account instead, but then the API key has access to all your photos.
 2. As that user, create an API key with the permissions `album.read`, `albumAsset.create`, `asset.upload` and `asset.view`.
 3. Download [`docker-compose.yml`](docker-compose.yml) and [`.env.example`](.env.example), rename the latter to `.env` and fill it in.
 4. Run `docker compose up -d` and point your reverse proxy at port 8080. Installing the app requires HTTPS.
@@ -42,12 +42,12 @@ With ImmichUpload, everyone can add photos to the album but only sees what they 
 | `IMMICH_URL` | required | Address of Immich, for example `http://immich-server:2283` |
 | `IMMICH_API_KEY` | required | The API key from step 2 |
 | `IMMICH_ALBUM_ID` | required | Last part of the album's address: `/albums/<ID>` |
-| `UPLOAD_PASSWORD` | required | Password for your family, at least 8 characters |
+| `UPLOAD_PASSWORD` | required | Password for your family. If the page can be reached from the internet, use a long one, such as four random words |
 | `APP_TITLE` | `ImmichUpload` | Name of the page and the app |
 | `APP_LANGUAGE` | `en` | `en` or `de` |
 | `MAX_FILE_SIZE_MB` | `4096` | Largest allowed file |
 | `CHUNK_SIZE_MB` | `16` | Files are uploaded in pieces of this size. Has to be below the limit of your proxy |
-| `TRUST_PROXY` | `false` | `true` if a reverse proxy sets `X-Forwarded-For` and `X-Forwarded-Proto`, as in the compose file |
+| `TRUST_PROXY` | `false` | `true` behind a reverse proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto`. The compose file does this. Port 8080 must then only be reachable through the proxy |
 
 Add `_FILE` to a name to read the value from a file, such as a Docker secret.
 

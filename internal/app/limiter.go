@@ -73,7 +73,12 @@ func (l *loginLimiter) succeeded(ip string) {
 func clientKey(ip string) string {
 	address, err := netip.ParseAddr(ip)
 	if err != nil {
-		return ip
+		// Some proxies add the port, which is different for every connection.
+		withPort, err := netip.ParseAddrPort(ip)
+		if err != nil {
+			return ip
+		}
+		address = withPort.Addr()
 	}
 	address = address.Unmap().WithZone("")
 	if address.Is4() {

@@ -54,7 +54,9 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go server.LogConnection()
+	finished := make(chan struct{})
 	go func() {
+		defer close(finished)
 		<-ctx.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -67,6 +69,7 @@ func serve() error {
 	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	<-finished // running requests get a moment to complete
 	return nil
 }
 

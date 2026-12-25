@@ -43,7 +43,7 @@
     "one": "1 geteilte Datei hinzufügen?",
     "other": "{count} geteilte Dateien hinzufügen?"
   },
-  "sharedText": "Über das Teilen-Menü dieses Geräts gesendet.",
+  "sharedText": "Wenn du gerade nichts geteilt hast, tippe auf „Verwerfen“.",
   "sharedAdd": "Hinzufügen",
   "sharedDiscard": "Verwerfen",
   "uploadedOn": "Hochgeladen am {date}",

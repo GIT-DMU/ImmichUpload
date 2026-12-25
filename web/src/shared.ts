@@ -28,5 +28,9 @@ export async function loadSharedFiles() {
 export async function decideSharedFiles(accept: boolean) {
   if (accept) addFiles(sharedFiles.value);
   sharedFiles.value = [];
-  await caches.delete(CACHE);
+  await forgetSharedFiles();
+}
+
+export async function forgetSharedFiles() {
+  if ('caches' in window) await caches.delete(CACHE);
 }

@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { request } from '../api';
 import { errorText, t } from '../i18n';
 import { session } from '../session';
-import { decideSharedFiles, sharedFiles } from '../shared';
+import { decideSharedFiles, forgetSharedFiles, sharedFiles } from '../shared';
 import { addFiles } from '../uploads';
 import AppIcon from './AppIcon.vue';
 import InstallHint from './InstallHint.vue';
@@ -13,6 +13,8 @@ import UploadQueue from './UploadQueue.vue';
 async function signOut() {
   if (!confirm(t('confirmSignOut'))) return;
   await request('POST', '/api/logout').catch(() => {});
+  // The next person on this device must not get to see them.
+  await forgetSharedFiles().catch(() => {});
   location.reload();
 }
 
@@ -69,6 +71,7 @@ onBeforeUnmount(() => listeners.abort());
       <AppIcon name="image" />
       <div>
         <strong>{{ t('sharedTitle', { count: sharedFiles.length }) }}</strong>
+        <p class="shared-names">{{ sharedFiles.map((file) => file.name).join(', ') }}</p>
         <p>{{ t('sharedText') }}</p>
         <div class="notice-buttons">
           <button id="shared-add" type="button" class="button small" @click="decideSharedFiles(true)">

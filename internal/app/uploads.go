@@ -31,6 +31,8 @@ type uploads struct {
 
 	mutex sync.Mutex
 	open  map[string]*upload
+	// Space for the chunks that are arriving right now
+	arriving int64
 }
 
 type upload struct {
@@ -86,15 +88,40 @@ func (u *uploads) get(d *device, id string) (*upload, error) {
 	return found, nil
 }
 
+// checkSpace returns an error if a file of this size would leave too little free space.
 func (u *uploads) checkSpace(size int64) error {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	return u.hasSpace(size)
+}
+
+// hasSpace needs the mutex to be held.
+func (u *uploads) hasSpace(size int64) error {
 	free, err := freeSpace(u.dir)
 	if err != nil {
 		return err
 	}
-	if free-size < keepFree {
+	if free-u.arriving-size < keepFree {
 		return fail(http.StatusInsufficientStorage, "storage_full")
 	}
 	return nil
+}
+
+// reserve is checkSpace for a chunk that is about to arrive. It has to be released afterwards.
+func (u *uploads) reserve(size int64) error {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	if err := u.hasSpace(size); err != nil {
+		return err
+	}
+	u.arriving += size
+	return nil
+}
+
+func (u *uploads) release(size int64) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.arriving -= size
 }
 
 func (u *uploads) create(d *device, name string, size, lastModified int64) (*uploadOffset, error) {
@@ -128,7 +155,9 @@ func (u *uploads) create(d *device, name string, size, lastModified int64) (*upl
 	}
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
-	u.makeRoom(d)
+	if !u.makeRoom(d) {
+		return nil, fail(http.StatusTooManyRequests, "busy")
+	}
 	if err := os.WriteFile(created.path, nil, 0o600); err != nil {
 		return nil, err
 	}
@@ -136,8 +165,9 @@ func (u *uploads) create(d *device, name string, size, lastModified int64) (*upl
 	return &uploadOffset{ID: id}, nil
 }
 
-// makeRoom drops the uploads a device has not touched for the longest time.
-func (u *uploads) makeRoom(d *device) {
+// makeRoom drops the uploads a device has not touched for the longest time. It returns false if
+// all of them are in use.
+func (u *uploads) makeRoom(d *device) bool {
 	for {
 		count := 0
 		var oldest *upload
@@ -150,8 +180,11 @@ func (u *uploads) makeRoom(d *device) {
 				oldest = candidate
 			}
 		}
-		if count < maxOpenPerDevice || oldest == nil {
-			return
+		if count < maxOpenPerDevice {
+			return true
+		}
+		if oldest == nil {
+			return false
 		}
 		u.remove(oldest)
 	}
@@ -181,7 +214,11 @@ func (u *uploads) appendChunk(d *device, id string, offset int64, body io.Reader
 	u.mutex.Unlock()
 
 	room := min(u.chunkSize, target.size-offset)
-	written, err := u.write(target.path, body, room)
+	var written int64
+	if err = u.reserve(room); err == nil {
+		written, err = u.write(target.path, body, room)
+		u.release(room)
+	}
 
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
@@ -196,9 +233,6 @@ func (u *uploads) appendChunk(d *device, id string, offset int64, body io.Reader
 }
 
 func (u *uploads) write(path string, body io.Reader, room int64) (int64, error) {
-	if err := u.checkSpace(room); err != nil {
-		return 0, err
-	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		return 0, err
