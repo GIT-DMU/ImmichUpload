@@ -2,19 +2,19 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { t } from '../i18n';
 import { reloadPhotos } from '../photos';
-import { canRetry, retry, uploading, uploads, type Upload } from '../uploads';
+import { canRetry, currentBatch, retry, uploading, uploads, type Upload } from '../uploads';
 
 const online = ref(navigator.onLine);
-const count = (state: Upload['state']) => uploads.filter((item) => item.state === state).length;
+const count = (state: Upload['state']) => currentBatch.value.filter((item) => item.state === state).length;
 
 const progress = computed(() => {
-  const total = uploads.reduce((sum, item) => sum + item.file.size, 0);
-  const sent = uploads.reduce((sum, item) => sum + (item.state === 'failed' ? item.file.size : item.sent), 0);
+  const total = currentBatch.value.reduce((sum, item) => sum + item.file.size, 0);
+  const sent = currentBatch.value.reduce((sum, item) => sum + (item.state === 'failed' ? item.file.size : item.sent), 0);
   return total ? (sent / total) * 100 : 0;
 });
 const title = computed(() => {
   const created = count('created');
-  if (uploading.value) return t('uploading', { done: created + count('duplicate'), total: uploads.length });
+  if (uploading.value) return t('uploading', { done: created + count('duplicate'), total: currentBatch.value.length });
   return created === 0 && count('failed') === 0 ? t('nothingNew') : t('finished', { count: created });
 });
 const notes = computed(() => {
@@ -22,7 +22,7 @@ const notes = computed(() => {
   const duplicates = count('duplicate');
   const failed = count('failed');
   if (uploading.value) list.push(online.value ? t('keepOpen') : t('offline'));
-  else if (duplicates > 0 && duplicates < uploads.length) list.push(t('duplicates', { count: duplicates }));
+  else if (duplicates > 0 && duplicates < currentBatch.value.length) list.push(t('duplicates', { count: duplicates }));
   if (failed > 0) list.push(t('failures', { count: failed }));
   return list.join(' ');
 });

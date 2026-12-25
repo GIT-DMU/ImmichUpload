@@ -1,4 +1,4 @@
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { ApiError, request } from './api';
 import { session, signedOut } from './session';
 
@@ -10,6 +10,7 @@ const PERMANENT_ERRORS = ['too_large', 'unsupported', 'unreadable'];
 export interface Upload {
   key: number;
   file: File;
+  batch: number;
   state: 'waiting' | 'active' | 'created' | 'duplicate' | 'failed';
   sent: number;
   error?: string;
@@ -26,6 +27,10 @@ interface Result {
 
 export const uploads = reactive<Upload[]>([]);
 export const uploading = computed(() => uploads.some((item) => item.state === 'waiting' || item.state === 'active'));
+/** What is added while files are being sent belongs to them, anything later is counted from zero. */
+const batch = ref(0);
+export const currentBatch = computed(() => uploads.filter((item) => item.batch === batch.value));
+export const newestFirst = computed(() => [...uploads].sort((a, b) => b.batch - a.batch));
 export const canRetry = (item: Upload) => item.state === 'failed' && !PERMANENT_ERRORS.includes(item.error ?? '');
 
 let running = 0;
@@ -33,12 +38,14 @@ let paused = false;
 let lastKey = 0;
 
 export function addFiles(files: Iterable<File>) {
-  for (const file of files) uploads.push({ key: ++lastKey, file, state: 'waiting', sent: 0 });
+  if (!uploading.value) batch.value++;
+  for (const file of files) uploads.push({ key: ++lastKey, file, batch: batch.value, state: 'waiting', sent: 0 });
   work();
 }
 
 export function retry(items: Upload[]) {
-  for (const item of items) Object.assign(item, { state: 'waiting', sent: 0, error: undefined });
+  if (!uploading.value) batch.value++;
+  for (const item of items) Object.assign(item, { batch: batch.value, state: 'waiting', sent: 0, error: undefined });
   work();
 }
 

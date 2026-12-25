@@ -1,7 +1,7 @@
 import { computed, reactive, ref, shallowRef } from 'vue';
 import { ApiError, request } from './api';
 import { session, signedOut } from './session';
-import { uploads } from './uploads';
+import { newestFirst, uploads } from './uploads';
 
 export interface Photo {
   id: string;
@@ -24,7 +24,7 @@ const total = ref(0);
 export const viewer = reactive({ id: undefined as string | undefined });
 
 const queued = computed(() =>
-  uploads.flatMap(({ photo, file }) => (photo ? [{ ...photo, file, name: file.name } as Photo] : [])),
+  newestFirst.value.flatMap(({ photo, file }) => (photo ? [{ ...photo, file, name: file.name } as Photo] : [])),
 );
 /** Earlier uploads, without those that the upload list shows already. */
 export const earlier = computed(() => {

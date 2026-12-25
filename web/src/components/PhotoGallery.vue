@@ -3,13 +3,14 @@ import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { dayLabel } from '../dates';
 import { t } from '../i18n';
 import { earlier, loadMore, photoCount, type Photo } from '../photos';
-import { uploads, type Upload } from '../uploads';
+import { newestFirst, type Upload } from '../uploads';
 import PhotoTile from './PhotoTile.vue';
 import UploadTile from './UploadTile.vue';
 
 const days = computed(() => {
   const groups: { label: string; uploads: Upload[]; photos: Photo[] }[] = [];
   // Files show up right away, in the place where they belong once they are uploaded.
+  const uploads = newestFirst.value;
   if (uploads.length > 0) groups.push({ label: dayLabel(new Date().toISOString()), uploads, photos: [] });
   for (const photo of earlier.value) {
     const label = dayLabel(photo.uploadedAt);
