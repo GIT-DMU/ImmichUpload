@@ -1,5 +1,6 @@
 import { computed, reactive, ref } from 'vue';
 import { ApiError, request } from './api';
+import { rememberFavorite } from './favorites';
 import { session, signedOut } from './session';
 
 const PARALLEL = 3;
@@ -23,6 +24,8 @@ interface Result {
   status: 'created' | 'duplicate';
   id: string;
   video: boolean;
+  /** A photo from before may have a heart already */
+  favorite: boolean;
 }
 
 export const uploads = reactive<Upload[]>([]);
@@ -78,7 +81,8 @@ async function upload(item: Upload) {
   for (let attempt = 1; ; attempt++) {
     const before = item.sent;
     try {
-      const { status, id, video } = await transfer(item);
+      const { status, id, video, favorite } = await transfer(item);
+      rememberFavorite(id, favorite);
       item.photo = { id, video, uploadedAt: new Date().toISOString() };
       item.sent = item.file.size;
       item.state = status;

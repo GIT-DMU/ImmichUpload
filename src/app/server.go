@@ -109,6 +109,8 @@ func New(config Config, files fs.FS) (*Server, error) {
 	s.mux.Handle("POST /api/logout", s.api(s.signedIn(s.logout)))
 	s.mux.Handle("GET /api/photos", s.api(s.signedIn(s.listPhotos)))
 	s.mux.Handle("GET /api/photos/{id}/{kind}", s.api(s.sendMedia))
+	s.mux.Handle("PUT /api/photos/{id}/favorite", s.api(s.signedIn(s.setFavorite)))
+	s.mux.Handle("DELETE /api/photos/{id}/favorite", s.api(s.signedIn(s.setFavorite)))
 	s.mux.Handle("POST /api/uploads", s.api(s.signedIn(s.createUpload)))
 	s.mux.Handle("GET /api/uploads/{id}", s.api(s.signedIn(func(_ http.ResponseWriter, r *http.Request, d *device) (any, error) {
 		return s.uploads.status(d, r.PathValue("id"))
@@ -561,11 +563,15 @@ func (s *Server) listPhotos(_ http.ResponseWriter, r *http.Request, d *device) (
 	if err != nil {
 		return nil, err
 	}
-	photos, err := s.store.listPhotos(d.ID, before, photosPerPage)
+	onlyFavorites, count := r.URL.Query().Get("favorites") == "true", s.store.countPhotos
+	if onlyFavorites {
+		count = s.store.countFavorites
+	}
+	photos, err := s.store.listPhotos(d.ID, onlyFavorites, before, photosPerPage)
 	if err != nil {
 		return nil, err
 	}
-	total, err := s.store.countPhotos(d.ID)
+	total, err := count(d.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -577,6 +583,23 @@ func (s *Server) listPhotos(_ http.ResponseWriter, r *http.Request, d *device) (
 		result["next"] = photos[len(photos)-1].cursor
 	}
 	return result, nil
+}
+
+// setFavorite gives a photo a heart or takes it away. Only the device itself sees it, Immich does not know.
+func (s *Server) setFavorite(_ http.ResponseWriter, r *http.Request, d *device) (any, error) {
+	id := r.PathValue("id")
+	allowed, err := s.store.hasUploaded(d.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, fail(http.StatusNotFound, "not_found")
+	}
+	favorite := r.Method == http.MethodPut
+	if err := s.store.setFavorite(d.ID, id, favorite); err != nil {
+		return nil, err
+	}
+	return map[string]any{"favorite": favorite}, nil
 }
 
 // sendMedia passes a photo or video on from Immich, but only to the device that uploaded it.

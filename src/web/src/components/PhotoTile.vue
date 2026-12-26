@@ -2,6 +2,7 @@
 import { t } from '../i18n';
 import { viewer, type Photo } from '../photos';
 import AppIcon from './AppIcon.vue';
+import HeartButton from './HeartButton.vue';
 import ServerThumbnail from './ServerThumbnail.vue';
 
 defineProps<{ photo: Photo }>();
@@ -17,5 +18,6 @@ defineProps<{ photo: Photo }>();
       :aria-label="t('openPhoto', { name: photo.name })"
       @click="viewer.id = photo.id"
     ></button>
+    <HeartButton :id="photo.id" :name="photo.name" />
   </li>
 </template>

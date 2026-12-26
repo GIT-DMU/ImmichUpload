@@ -56,6 +56,13 @@
   "stillSignedIn": "You are still signed in.",
   "shareFailed": "The shared files did not arrive. Please choose them here instead.",
   "version": "Version",
+  "all": "All",
+  "favorites": "Favorites",
+  "favorite": "Favorite: {name}",
+  "addFavorite": "Add to favorites",
+  "removeFavorite": "Remove from favorites",
+  "noFavorites": "Nothing here yet. Tap the heart on a photo and you will find it here.",
+  "favoriteNotSaved": "The heart could not be saved.",
   "errors": {
     "wrong_password": "Wrong password.",
     "name_missing": "Please enter your name.",

@@ -55,6 +55,8 @@ type uploadResult struct {
 	Status string `json:"status"`
 	ID     string `json:"id"`
 	Video  bool   `json:"video"`
+	// A photo that was uploaded before may have a heart already
+	Favorite bool `json:"favorite"`
 }
 
 type uploadOffset struct {
@@ -300,7 +302,11 @@ func (u *uploads) sendToImmich(target *upload) {
 		if err := u.store.logUpload(target.device, target.fileName, assetID, status); err != nil {
 			return nil, err
 		}
-		return &uploadResult{Status: status, ID: assetID, Video: info.isVideo(target.fileName)}, nil
+		favorite, err := u.store.isFavorite(target.device.ID, assetID)
+		if err != nil {
+			return nil, err
+		}
+		return &uploadResult{Status: status, ID: assetID, Video: info.isVideo(target.fileName), Favorite: favorite}, nil
 	}()
 
 	u.mutex.Lock()

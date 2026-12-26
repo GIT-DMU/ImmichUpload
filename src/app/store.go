@@ -40,6 +40,12 @@ const schema = `
 		created_at TEXT NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS uploads_by_device ON uploads (device_id, asset_id);
+	-- What a device gave a heart
+	CREATE TABLE IF NOT EXISTS favorites (
+		device_id TEXT NOT NULL,
+		asset_id TEXT NOT NULL,
+		PRIMARY KEY (device_id, asset_id)
+	) WITHOUT ROWID;
 	-- Signed out by a new password. They get their uploads back when they sign in again.
 	CREATE TABLE IF NOT EXISTS locked_devices (
 		token_hash TEXT PRIMARY KEY,
@@ -70,6 +76,7 @@ type photo struct {
 	Name       string `json:"name"`
 	UploadedAt string `json:"uploadedAt"`
 	Video      bool   `json:"video"`
+	Favorite   bool   `json:"favorite"`
 	cursor     int64
 }
 
@@ -293,21 +300,45 @@ func (s *store) listUploads(limit int) ([]loggedUpload, error) {
 	}, "SELECT created_at, device_name, file_name, status, asset_id FROM uploads ORDER BY created_at DESC LIMIT ?", limit)
 }
 
-// listPhotos returns what a device uploaded, newest first and without repetitions.
+// listPhotos returns what a device uploaded, newest first and without repetitions, or
+// only its favorites.
 // The cursor of the last photo leads to the next page.
-func (s *store) listPhotos(deviceID string, before int64, limit int) ([]photo, error) {
+func (s *store) listPhotos(deviceID string, onlyFavorites bool, before int64, limit int) ([]photo, error) {
 	return query(s.db, func(rows *sql.Rows, p *photo) error {
-		return rows.Scan(&p.ID, &p.Name, &p.UploadedAt, &p.cursor)
-	}, `SELECT asset_id, file_name, created_at, rowid FROM uploads WHERE rowid IN (
+		return rows.Scan(&p.ID, &p.Name, &p.UploadedAt, &p.cursor, &p.Favorite)
+	}, `SELECT asset_id, file_name, created_at, rowid,
+			asset_id IN (SELECT asset_id FROM favorites WHERE device_id = ?1)
+		FROM uploads WHERE rowid IN (
 			SELECT MAX(rowid) AS newest FROM uploads
-			WHERE device_id = ? GROUP BY asset_id HAVING newest < ? ORDER BY newest DESC LIMIT ?
+			WHERE device_id = ?1 AND (NOT ?2 OR asset_id IN (SELECT asset_id FROM favorites WHERE device_id = ?1))
+			GROUP BY asset_id HAVING newest < ?3 ORDER BY newest DESC LIMIT ?4
 		) ORDER BY rowid DESC`,
-		deviceID, before, limit)
+		deviceID, onlyFavorites, before, limit)
 }
 
 func (s *store) countPhotos(deviceID string) (count int, err error) {
 	err = s.db.QueryRow("SELECT COUNT(DISTINCT asset_id) FROM uploads WHERE device_id = ?", deviceID).Scan(&count)
 	return count, err
+}
+
+func (s *store) countFavorites(deviceID string) (count int, err error) {
+	err = s.db.QueryRow("SELECT COUNT(*) FROM favorites WHERE device_id = ?", deviceID).Scan(&count)
+	return count, err
+}
+
+func (s *store) isFavorite(deviceID, assetID string) (favorite bool, err error) {
+	err = s.db.QueryRow("SELECT EXISTS (SELECT 1 FROM favorites WHERE device_id = ? AND asset_id = ?)", deviceID, assetID).
+		Scan(&favorite)
+	return favorite, err
+}
+
+func (s *store) setFavorite(deviceID, assetID string, favorite bool) error {
+	statement := "DELETE FROM favorites WHERE device_id = ? AND asset_id = ?"
+	if favorite {
+		statement = "INSERT OR IGNORE INTO favorites (device_id, asset_id) VALUES (?, ?)"
+	}
+	_, err := s.db.Exec(statement, deviceID, assetID)
+	return err
 }
 
 func (s *store) hasUploaded(deviceID, assetID string) (found bool, err error) {

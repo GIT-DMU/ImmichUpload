@@ -26,6 +26,7 @@ With ImmichUpload, everyone can add photos to the album but only sees what they 
 - Sign in once per device. The sign-in is tied to that device: copied cookies do not work anywhere else.
 - Can be installed as an app on Android and iOS, and appears in the Android share menu
 - Uploads photos and videos and continues after a lost connection
+- Mark your favorites with a heart and find them again in their own tab
 - Looks like Immich, light and dark, in English and German. Missing your language? Feel free to open a pull request and [add a translation](#contributing).
 
 ## Setup

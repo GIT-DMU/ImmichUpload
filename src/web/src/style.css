@@ -536,7 +536,7 @@ main {
 .tile.video img.loaded ~ svg {
   position: absolute;
   top: 6px;
-  right: 6px;
+  left: 6px;
   display: block;
   width: 24px;
   height: 24px;
@@ -555,8 +555,80 @@ main {
 .tile .open:hover {
   background: rgb(0 0 0 / 12%);
 }
-.tile .open:focus-visible {
+.tile .open:focus-visible,
+.tile .heart:focus-visible {
   outline-offset: -3px;
+}
+.heart {
+  color: #d4d4d4;
+  cursor: pointer;
+}
+.heart svg {
+  display: block;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
+  transition: transform 0.15s;
+}
+.heart[aria-pressed='true'] {
+  color: #ff3347;
+}
+.heart:active svg {
+  transform: scale(1.25);
+}
+.tile .heart {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+}
+/* With a mouse, only the photo under it offers a heart. Touch screens always show them. */
+@media (hover: hover) {
+  .tile .heart {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .tile:hover .heart,
+  .tile .heart:focus-visible,
+  .tile .heart[aria-pressed='true'] {
+    opacity: 1;
+  }
+}
+#tabs {
+  display: flex;
+  flex: none;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--input);
+}
+#tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+#tabs [aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+#tabs svg {
+  width: 18px;
+  height: 18px;
+}
+#no-favorites {
+  padding: 32px 16px;
+  text-align: center;
 }
 
 #viewer {
@@ -601,6 +673,7 @@ body:has(#viewer[open]) {
   pointer-events: auto;
 }
 .viewer-bar div {
+  flex: 1;
   min-width: 0;
 }
 .viewer-bar strong,

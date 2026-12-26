@@ -6,6 +6,7 @@ import { session } from '../session';
 import { drawThumbnail } from '../thumbnails';
 import { canRetry, retry, type Upload } from '../uploads';
 import AppIcon from './AppIcon.vue';
+import HeartButton from './HeartButton.vue';
 import ProgressRing from './ProgressRing.vue';
 import ServerThumbnail from './ServerThumbnail.vue';
 
@@ -37,6 +38,7 @@ onMounted(async () => {
       :aria-label="t('openPhoto', { name: item.file.name })"
       @click="viewer.id = item.photo.id"
     ></button>
+    <HeartButton v-if="item.photo && session.current.canView" :id="item.photo.id" :name="item.file.name" />
     <button
       v-if="item.state === 'failed'"
       type="button"

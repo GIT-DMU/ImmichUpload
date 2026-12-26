@@ -369,7 +369,7 @@ func TestEverythingNeedsAValidDevice(t *testing.T) {
 	a := start(t)
 	id := a.upload([]byte("x"), "a.jpg").body["id"].(string)
 	for _, cookie := range []string{"", "immichupload_device=" + strings.Repeat("a", 43)} {
-		for _, route := range []string{"GET /api/photos", "GET /api/photos/" + id + "/preview", "POST /api/uploads", "PUT /api/uploads/" + id} {
+		for _, route := range []string{"GET /api/photos", "GET /api/photos/" + id + "/preview", "PUT /api/photos/" + id + "/favorite", "POST /api/uploads", "PUT /api/uploads/" + id} {
 			method, path, _ := strings.Cut(route, " ")
 			a.equal(a.call(method, path, nil, "Cookie", cookie).status, 401)
 		}
@@ -881,6 +881,61 @@ func TestEarlierUploadsComeInPages(t *testing.T) {
 	}
 	slices.Reverse(ids)
 	a.equal(got, ids)
+}
+
+func TestFavorites(t *testing.T) {
+	a := start(t)
+	var ids []string
+	for range 63 {
+		ids = append(ids, a.upload(randomBytes(10), "a.jpg").body["id"].(string))
+	}
+	list := func(query string) (reply, []string) {
+		result := a.call("GET", "/api/photos"+query, nil)
+		var got []string
+		for _, entry := range result.body["photos"].([]any) {
+			photo := entry.(map[string]any)
+			got = append(got, photo["id"].(string))
+			a.equal(photo["favorite"], slices.Contains(ids, photo["id"].(string)) && query != "")
+		}
+		return result, got
+	}
+	list("")
+	for _, id := range ids {
+		a.equal(a.call("PUT", "/api/photos/"+id+"/favorite", nil).status, 200)
+		a.equal(a.call("PUT", "/api/photos/"+id+"/favorite", nil).body["favorite"], true) // twice changes nothing
+	}
+	first, got := list("?favorites=true")
+	a.equal(first.body["total"], 63)
+	second, rest := list(fmt.Sprintf("?favorites=true&before=%.0f", first.body["next"]))
+	a.equal(second.body["next"], nil)
+	want := slices.Clone(ids)
+	slices.Reverse(want)
+	a.equal(append(got, rest...), want)
+
+	for _, id := range ids[1:] {
+		a.equal(a.call("DELETE", "/api/photos/"+id+"/favorite", nil).body["favorite"], false)
+	}
+	_, got = list("?favorites=true")
+	a.equal(got, ids[:1])
+
+	// Hearts stay after a new password, and nobody else can see or change them.
+	a.restart("something new")
+	again := deviceCookie(a.loginAs("Oma", "something new", "Cookie", a.cookie))
+	a.cookie = again
+	_, got = list("?favorites=true")
+	a.equal(got, ids[:1])
+	a.cookie = a.signIn()
+	a.equal(a.call("DELETE", "/api/photos/"+ids[0]+"/favorite", nil).status, 404)
+	a.equal(a.call("PUT", "/api/photos/"+newUUID()+"/favorite", nil).status, 404)
+	a.equal(a.call("GET", "/api/photos?favorites=true", nil).body["total"], 0)
+}
+
+func TestPhotoUploadedAgainKeepsItsHeart(t *testing.T) {
+	a := start(t)
+	first := a.upload([]byte("x"), "a.jpg").body
+	a.equal(first["favorite"], false)
+	a.equal(a.call("PUT", "/api/photos/"+first["id"].(string)+"/favorite", nil).status, 200)
+	a.equal(a.upload([]byte("x"), "a.jpg").body["favorite"], true)
 }
 
 func TestLimitsAreEnforced(t *testing.T) {

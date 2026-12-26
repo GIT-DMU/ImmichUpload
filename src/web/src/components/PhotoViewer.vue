@@ -4,6 +4,7 @@ import { dateAndTime } from '../dates';
 import { t } from '../i18n';
 import { allPhotos, loadMore, viewer } from '../photos';
 import AppIcon from './AppIcon.vue';
+import HeartButton from './HeartButton.vue';
 import ViewerMedia from './ViewerMedia.vue';
 
 const SWIPE_DISTANCE = 50;
@@ -90,6 +91,7 @@ function cancelSwipe() {
         <strong id="viewer-name">{{ photo?.name }}</strong>
         <span v-if="photo" id="viewer-date">{{ t('uploadedOn', { date: dateAndTime(photo.uploadedAt) }) }}</span>
       </div>
+      <HeartButton v-if="photo" :id="photo.id" class="icon-button" :name="photo.name" />
     </div>
     <div
       id="viewer-stage"
